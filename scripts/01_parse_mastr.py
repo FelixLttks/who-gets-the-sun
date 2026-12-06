@@ -1,6 +1,6 @@
 """Stream-parse selected tables from the MaStR Gesamtdatenexport zip into parquet.
 
-Usage: python scripts/01_parse_mastr.py data/raw/mastr/mastr.zip data/interim
+Usage: python scripts/01_parse_mastr.py data/raw/mastr/mastr.zip data/interim/mastr [n_workers]
 Parses EinheitenSolar_*.xml, EinheitenStromSpeicher_*.xml, AnlagenStromSpeicher_*.xml,
 EinheitenWind.xml (light), Katalogwerte.xml, Katalogkategorien.xml.
 """

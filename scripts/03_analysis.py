@@ -575,7 +575,7 @@ lede = (f"{de(n_act / 1e6, 2)} Millionen Solaranlagen mit {de(tot_gw, 0)} Gigawa
         f"und was erklärt, warum manche Regionen weit vorn liegen. Alle Daten offen, Stand 6. Dezember 2026.")
 footer = ("Quellen: Marktstammdatenregister der Bundesnetzagentur (Gesamtdatenexport 06.12.2026, dl-de/by-2-0); Zensus 2022, 100-m-Gitter "
           "(Statistische Ämter des Bundes und der Länder, dl-de/by-2-0); VG250-EW (© GeoBasis-DE / BKG); PLZ-Gebiete © OpenStreetMap-Mitwirkende (ODbL); "
-          "DWD Climate Data Center (Globalstrahlung 1991–2020); VGRdL (verfügbares Einkommen 2024); Die Bundeswahlleiterin (Wahlbezirksstatistik BTW 2025). "
+          "DWD Climate Data Center (Globalstrahlung 1991–2020); VGRdL (verfügbares Einkommen 2024); Die Bundeswahlleiterin (Wahlbezirksstatistik BTW 2025); RKI (German Index of Socioeconomic Deprivation, CC BY 4.0); Kraftfahrt-Bundesamt (Fahrzeugbestand FZ1, 1.1.2026). "
           "Hinweis: Das Register enthält nur gemeldete Anlagen; Standorte kleiner Anlagen sind nur auf Gemeinde-/PLZ-Ebene öffentlich.")
 D = {"lede": lede, "footer": footer, "sections": sections}
 
