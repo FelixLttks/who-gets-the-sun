@@ -355,7 +355,33 @@
     }
   }
 
-  const R = { timeseries, bars, ranking, scatter, choropleth, heatmap, multiples, tiles };
+  // ---------- fact cards ----------
+  function facts(spec, body) {
+    const row = body.append("ol").attr("class", "facts");
+    for (const f of spec.items) {
+      const c = row.append("li").attr("class", "fact");
+      c.append("div").attr("class", "fact-tag").text(f.tag);
+      const h = c.append("div").attr("class", "fact-h");
+      h.append("span").attr("class", "fact-lead").text(f.lead + " ");
+      f.title.split(/==(.+?)==/).forEach((t, i) => t && h.append("span").attr("class", i % 2 ? "mark" : null).text(t));
+      if (f.bars) {
+        const mx = d3.max(f.bars.rows, d => Math.max(d.exp, d.act));
+        const g = c.append("div").attr("class", "fbars");
+        for (const b of f.bars.rows) {
+          g.append("div").attr("class", "fb-l").text(b.label);
+          const t = g.append("div").attr("class", "fb-t");
+          for (const [k, v] of [["exp", b.exp], ["act", b.act]]) {
+            const row = t.append("div").attr("class", "fb-r " + k);
+            row.append("div").attr("class", "fb-b").style("width", (100 * v / mx * 0.66) + "%");
+            row.append("span").attr("class", "fb-v").text(fmt(v, f.bars.fmt) + (k === "act" ? (f.bars.unit[0] === "-" ? "" : " ") + f.bars.unit : ""));
+          }
+        }
+      }
+      c.append("div").attr("class", "fact-t").text(f.text);
+    }
+  }
+
+  const R = { timeseries, bars, ranking, scatter, choropleth, heatmap, multiples, tiles, facts };
   // resolve "var(--x)" color strings to concrete colors for the current theme
   function resolve(o) {
     if (typeof o === "string") return o.startsWith("var(--") ? css(o.slice(4, -1)) : o;

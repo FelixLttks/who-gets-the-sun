@@ -9,7 +9,7 @@
   color-scheme: light;
   --surface: #ffffff; --page: #ffffff; --ink: #191919; --ink2: #666666; --grid: #e7e7e7; --base: #c2c2c2;
   --s1: #257de0; --s2: #f2a600; --s3: #00b894; --s4: #ec4647; --s5: #6a4ce2; --s6: #f47230;
-  --accent2: #f47230; --nodata: #f1f1f1;
+  --accent2: #f47230; --nodata: #f1f1f1; --hl: #ffe17a;
   --seq0: #fff6d6; --seq1: #f7c948; --seq2: #e07b10; --seq3: #7a2e05;
   --div-neg: #2370cd; --div-mid: #efefef; --div-pos: #dc3c3d;
 }
@@ -18,7 +18,7 @@
     color-scheme: dark;
     --surface: #191919; --page: #191919; --ink: #efefef; --ink2: #9c9c9c; --grid: #303030; --base: #474747;
     --s1: #338ced; --s2: #d28e05; --s3: #00a888; --s4: #eb6263; --s5: #9887ef; --s6: #e76624;
-    --accent2: #e76624; --nodata: #262626;
+    --accent2: #e76624; --nodata: #262626; --hl: #6b4c0a;
     --seq0: #2b2412; --seq1: #8a5a07; --seq2: #e39b1c; --seq3: #ffe08a;
     --div-neg: #338ced; --div-mid: #383838; --div-pos: #eb6263;
   }
@@ -27,7 +27,7 @@
     color-scheme: dark;
     --surface: #191919; --page: #191919; --ink: #efefef; --ink2: #9c9c9c; --grid: #303030; --base: #474747;
     --s1: #338ced; --s2: #d28e05; --s3: #00a888; --s4: #eb6263; --s5: #9887ef; --s6: #e76624;
-    --accent2: #e76624; --nodata: #262626;
+    --accent2: #e76624; --nodata: #262626; --hl: #6b4c0a;
     --seq0: #2b2412; --seq1: #8a5a07; --seq2: #e39b1c; --seq3: #ffe08a;
     --div-neg: #338ced; --div-mid: #383838; --div-pos: #eb6263;
 }
@@ -102,6 +102,22 @@ svg.map { width: 100%; height: auto; max-height: 820px; }
 .tip-k { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
 .tip-l { color: var(--ink2); }
 .loading { color: var(--ink2); }
+.facts { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 0 40px; counter-reset: f; }
+.fact { border-top: 1px solid var(--grid); padding: 14px 0 18px; counter-increment: f; }
+.fact-tag { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--ink2); }
+.fact-tag::before { content: counter(f, decimal-leading-zero) " · "; font-variant-numeric: tabular-nums; }
+.fact-h { font-size: 20px; line-height: 1.32; margin: 4px 0 6px; }
+.fact-lead { font-weight: 700; }
+.mark { background: linear-gradient(transparent 42%, var(--hl) 42%, var(--hl) 94%, transparent 94%); padding: 0 1px; }
+.fbars { display: grid; grid-template-columns: max-content 1fr; gap: 6px 10px; margin: 12px 0 10px; font-size: 12.5px; align-items: center; }
+.fb-l { color: var(--ink); }
+.fb-r { display: flex; align-items: center; gap: 6px; }
+.fb-b { border-radius: 0 3px 3px 0; min-width: 2px; }
+.fb-r.exp .fb-b { height: 5px; background: var(--base); }
+.fb-r.act .fb-b { height: 9px; background: var(--s2); margin-top: 2px; }
+.fb-v { color: var(--ink2); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 11.5px; }
+.fb-r.act .fb-v { color: var(--ink); }
+.fact-t { font-size: 14px; color: var(--ink2); line-height: 1.45; }
 footer { margin-top: 70px; color: var(--ink2); font-size: 13px; border-top: 1px solid var(--grid); padding-top: 14px; max-width: 900px; }
 @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } header.top h1 { font-size: 32px; } .fig h2, .fig.wide h2 { font-size: 23px; } }
 </style>

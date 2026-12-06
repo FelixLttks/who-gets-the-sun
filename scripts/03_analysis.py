@@ -1,5 +1,5 @@
 """All analyses -> site/data.js (chart specs with data-driven headlines)."""
-import json, glob, re
+import json, glob
 from pathlib import Path
 import numpy as np, pandas as pd, geopandas as gpd
 import statsmodels.formula.api as smf
@@ -48,7 +48,7 @@ def compact(d):
         d[c] = d[c].astype("category")
     return d
 if CACHE.exists():
-    df = pd.read_parquet(CACHE)
+    df = pd.read_parquet(CACHE, use_threads=False)  # multithreaded read segfaulted sporadically here
 else:
     parts = [compact(pd.read_parquet(f).reindex(columns=cols)) for f in sorted(glob.glob(str(I / "mastr/solar/*.parquet")))]
     from pandas.api.types import union_categoricals
@@ -103,7 +103,7 @@ plz = plz.merge(A["Postleitzahl"], left_on="plz", right_index=True, how="left")
 for t, pop in ((gem, "EWZ"), (krs, "EWZ"), (lan, "EWZ"), (plz, "einwohner_z22")):
     for c in [c for c in t.columns if c.startswith(("kw_", "n_"))]:
         t[c] = t[c].fillna(0)
-    t["pop"] = t[pop]
+    t["pop"] = t[pop].astype("float64")  # int32 overflows in products like pop * kWh
     t["w_dach"] = 1000 * (t.kw_dach_klein + t.kw_dach_gross) / t["pop"]
     t["w_dachbalkon"] = 1000 * (t.kw_dach_klein + t.kw_dach_gross + t.kw_balkon) / t["pop"]
     t["w_total"] = 1000 * (t.kw_dach_klein + t.kw_dach_gross + t.kw_balkon + t.kw_frei) / t["pop"]
@@ -238,7 +238,7 @@ c_zubau = {"id": "zubau", "type": "timeseries", "xTime": True, "wide": True, "he
            "source": SRC_M}
 yt = df[(df.ibn.dt.year >= 2000) & (df.ibn.dt.year <= 2026)].groupby([df.ibn.dt.year, "seg"], observed=True).size().unstack("seg").fillna(0)
 c_count = {"id": "anzahl", "type": "timeseries", "xTime": False, "xFmt": lambda v: v, "xUnit": "year",
-           "title": f"Seit 2024 sind die meisten neuen Anlagen Balkonkraftwerke",
+           "title": "Seit 2024 sind die meisten neuen Anlagen Balkonkraftwerke",
            "subtitle": "Neu in Betrieb genommene Anlagen pro Jahr (Anzahl)",
            "legend": [{"label": v[0], "color": C[k]} for k, v in SEG.items()],
            "x": [int(v) for v in yt.index], "series": [{"name": SEG[s][0], "color": C[s], "stack": True, "values": r(yt.get(s, 0).values, 0)} for s in SEG],
@@ -328,7 +328,7 @@ hh = df[df.seg.isin(["dach_klein", "dach_gross"]) & df.ibn.dt.year.between(2005,
 sec_map = {"Haushalt": "Haushalte", "Landwirtschaft": "Landwirtschaft", "Gewerbe, Handel und Dienstleistungen": "Gewerbe"}
 med = hh[hh.Nutzungsbereich.isin(sec_map)].groupby([hh.ibn.dt.year, hh.Nutzungsbereich.astype(str)]).kw.median().unstack()
 c_size = {"id": "groesse", "type": "timeseries", "xTime": False, "endLabels": True,
-          "title": f"Das typische Hausdach-Kraftwerk ist doppelt so groß wie 2010",
+          "title": "Das typische Hausdach-Kraftwerk ist doppelt so groß wie 2010",
           "subtitle": "Median der Anlagenleistung neuer Dachanlagen in kWp, nach Nutzungsbereich",
           "x": [int(v) for v in med.index], "series": [{"name": sec_map[c], "color": col, "values": r(med[c].values, 1)} for c, col in zip(sec_map, ["var(--s2)", "var(--s3)", "var(--s1)"])],
           "yFmt": "d1", "yMin": 0, "source": SRC_M}
@@ -378,7 +378,7 @@ for c_ in ["≤ 600 W", "601–800 W", "über 800 W"]:
     if c_ not in bm: bm[c_] = 0
 share800 = bm.loc["2025-06-01":"2026-08-01", "601–800 W"].sum() / bm.loc["2025-06-01":"2026-08-01"].sum().sum()
 c_balkon = {"id": "balkon_zeit", "type": "timeseries", "xTime": True, "xUnit": "month",
-            "title": f"Nach dem Solarpaket sprang der Balkon-Standard von 600 auf 800 Watt",
+            "title": "Nach dem Solarpaket sprang der Balkon-Standard von 600 auf 800 Watt",
             "subtitle": "Neu in Betrieb genommene Balkonkraftwerke pro Monat, nach Wechselrichterleistung",
             "legend": [{"label": k, "color": c} for k, c in zip(["≤ 600 W", "601–800 W", "über 800 W"], ["var(--s1)", "var(--s3)", "var(--s4)"])],
             "x": [d.strftime("%Y-%m-%d") for d in bm.index],
@@ -434,7 +434,7 @@ rows = [{"label": vars_[k] + (" (ja/nein)" if k == "ost" else ""), "values": [r(
          "valueLabel": ("+" if v > 0 else "") + pct(v), "tip": [{"value": ("+" if v > 0 else "") + pct(v), "label": "Effekt"}, {"value": f"{pct(np.exp(ci.loc[k, 0]) - 1)} bis {pct(np.exp(ci.loc[k, 1]) - 1)}", "label": "95-%-Intervall"}]}
         for k, v in eff[::-1].items()]
 c_coef = {"id": "modell", "type": "ranking", "mode": "bars", "colors": ["var(--s2)"],
-          "title": f"Hausbesitz und Einfamilienhäuser erklären am meisten, Sonne kaum",
+          "title": "Hausbesitz und Einfamilienhäuser erklären am meisten, Sonne kaum",
           "subtitle": f"Effekt auf die Dach-Solarleistung pro Kopf, wenn ein Merkmal um eine Standardabweichung steigt, bei sonst gleichen Bedingungen (Gemeinden, R² = {de(mod.rsquared, 2)})",
           "rows": rows, "xFmt": "pct", "labelW": 250, "rowH": 24, "ref": 0, "source": f"{SRC_M}; {SRC_Z}; DWD (Globalstrahlung 1991–2020); VGRdL (Einkommen 2024); Bundeswahlleiterin (BTW 2025); {SRC_V}",
           "note": f"Lineares Modell auf log(Watt pro Einwohner) für {de(len(gm))} Gemeinden ab 500 Einwohnern, gewichtet nach Einwohnerzahl, Standardfehler nach Kreis geclustert. „Ostdeutschland“: Effekt des Ost-Status selbst. Korrelation, keine Kausalität."}
@@ -492,7 +492,7 @@ gq = gd.groupby("bin").agg(pop=("pop", "sum"), d=("dichte", "median"), dach=("kw
 gq["dach_pc"] = 1000 * (gq.dach + gq.dg) / gq["pop"]; gq["b_pc"] = 1000 * gq.b / gq["pop"]
 idx = lambda s: s / (s * gq["pop"]).sum() * gq["pop"].sum()
 c_dens = {"id": "dichte", "type": "timeseries", "xTime": False, "xFmt": "int", "xSuffix": " EW/km² (Median)", "endLabels": True,
-          "title": f"Balkonkraftwerke verteilen sich gleichmäßiger als Dachanlagen",
+          "title": "Balkonkraftwerke verteilen sich gleichmäßiger als Dachanlagen",
           "subtitle": "Pro Kopf, relativ zum Bundesdurchschnitt (= 100 %), nach Bevölkerungsdichte der Gemeinde (12 Gruppen)",
           "x": r(gq.d.values, 0), "series": [{"name": "Dach-Solar", "color": "var(--s2)", "values": r(idx(gq.dach_pc).values)}, {"name": "Balkonkraftwerke", "color": "var(--s3)", "values": r(idx(gq.b_pc).values)}],
           "yFmt": "pct", "yMin": 0, "hlines": [{"y": 1, "label": "Durchschnitt"}], "source": f"{SRC_M}; {SRC_V}",
@@ -569,6 +569,10 @@ section("Wem es gehört und wie lange es hält", "Konzentration, Großprojekte u
 
 exec(open(Path(__file__).with_name("03b_extra.py")).read())
 exec(open(Path(__file__).with_name("03c_more.py")).read())
+if (I / "outliers.json").exists():  # written by 05_outliers.py, which needs the cache this script creates
+    exec(open(Path(__file__).with_name("03d_facts.py")).read())
+else:
+    print("outliers.json missing: run scripts/05_outliers.py, then this script again")
 
 # ------------------------------------------------------------------ write
 lede = (f"{de(n_act / 1e6, 2)} Millionen Solaranlagen mit {de(tot_gw, 0)} Gigawatt: wo sie stehen, wann sie gebaut wurden, wie sie aussehen "

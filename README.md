@@ -2,7 +2,7 @@
 
 Where Germany's 6.6 million solar installations are, when they were built, what they look like and why some regions are far ahead of others.
 
-The project joins every PV unit in the federal **Marktstammdatenregister** with census, election, income, weather and vehicle data at postcode (PLZ), municipality (Gemeinde) and district (Kreis) level. It renders the results as a single static page with about 45 charts and maps. The site itself is in German.
+The project joins every PV unit in the federal **Marktstammdatenregister** with census, election, income, weather and vehicle data at postcode (PLZ), municipality (Gemeinde) and district (Kreis) level. It renders the results as a single static page with about 47 charts and maps. The site itself is in German.
 
 **Live site:** https://felixlttks.github.io/who-gets-the-sun/ (German)
 
@@ -13,6 +13,7 @@ The project joins every PV unit in the federal **Marktstammdatenregister** with 
 - Building type explains most of the regional differences. A regression on 7,000+ postcodes reaches R² 0.71, driven mainly by density, irradiation and share of single-family homes.
 - Party strongholds, heating fuel, rent and income look strongly related at first sight. Almost all of it disappears once housing type is controlled for. What remains: sunshine, families with children and CDU/CSU voters.
 - The East overtook the West in rooftop and balcony solar per person in 2019.
+- Some places do not fit their profile at all: municipalities with 3.5–3.9× the rooftop solar their 29 structural features predict, or a handful of districts that only resemble each other.
 - 87 % of new rooftop systems come with a battery. In 2026, grid-scale batteries almost matched home batteries in newly added GWh.
 
 ## Repository layout
@@ -27,6 +28,8 @@ scripts/
   03_analysis.py       all analyses and chart specs -> site/data.js
   03b_extra.py         population / income / supply section (executed by 03_analysis.py)
   03c_more.py          "surprising correlations" section (executed by 03_analysis.py)
+  03d_facts.py         outlier section with fact cards (executed by 03_analysis.py)
+  05_outliers.py       outlier search: cross-validated residuals, Local Outlier Factor, isolated clusters, one-year spikes
 site/
   index.html           page shell and styles (light and dark)
   viz.js               small D3 chart kit (time series, bars, rankings, scatter, choropleth, heatmap, small multiples)
@@ -44,7 +47,9 @@ bash scripts/00_download.sh                       # ~3 GB download; pass a newer
 .venv/bin/python scripts/02_aux.py
 .venv/bin/python scripts/02b_aux_extra.py
 .venv/bin/python scripts/04_geo.py
-.venv/bin/python -W ignore scripts/03_analysis.py
+.venv/bin/python -W ignore scripts/03_analysis.py   # first run also writes the unit cache
+.venv/bin/python -W ignore scripts/05_outliers.py   # needs that cache
+.venv/bin/python -W ignore scripts/03_analysis.py   # again, now including the outlier section
 ```
 
 After switching to a newer MaStR export, delete `data/interim/solar_compact.parquet`, because it caches the parsed units.
