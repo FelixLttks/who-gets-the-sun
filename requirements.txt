@@ -1,0 +1,10 @@
+pandas>=3.1
+numpy>=2.5
+pyarrow>=26
+geopandas>=1.2
+pyogrio>=0.13
+shapely>=2.2
+scipy>=1.18
+statsmodels>=0.15
+openpyxl>=3.1
+brotli>=1.2
