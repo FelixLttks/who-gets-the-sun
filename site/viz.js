@@ -34,7 +34,21 @@
     if (y + h > innerHeight - 8) y = ev.clientY - h - pad;
     tip.style("left", x + "px").style("top", y + "px").style("opacity", 1);
   }
-  const hideTip = () => tip.style("opacity", 0);
+  // touch: a tap shows the tooltip (pointerdown); the pointerleave that follows a tap must not hide it again
+  const hideTip = ev => { if (ev && ev.pointerType === "touch") return; tip.style("opacity", 0); };
+  addEventListener("scroll", () => tip.style("opacity", 0), { passive: true });
+  document.addEventListener("pointerdown", ev => { if (!ev.target.closest("svg")) tip.style("opacity", 0); });
+  // remove axis labels that overlap the previous visible one (narrow screens)
+  function thinLabels(sel) {
+    let right = -Infinity;
+    sel.each(function () { const b = this.getBBox(); if (b.x < right + 6) d3.select(this).remove(); else right = b.x + b.width; });
+  }
+  // shorten an SVG text node with an ellipsis until it fits into maxW pixels
+  function fitText(node, maxW) {
+    let t = node.textContent;
+    if (maxW <= 0 || node.getComputedTextLength() <= maxW) return;
+    while (t.length > 1 && node.getComputedTextLength() > maxW) { t = t.slice(0, -1); node.textContent = t.trimEnd() + "…"; }
+  }
 
   // ---------- figure frame ----------
   function frame(spec, root) {
@@ -86,6 +100,10 @@
       const anchor = a.anchor || (xx > W * 0.75 ? "end" : "start");
       const t = g.append("text").attr("class", "anno").attr("x", xx + (anchor === "end" ? -5 : 5)).attr("y", m.t + 12 + (a.dy || 0)).attr("text-anchor", anchor);
       String(a.label).split("\n").forEach((s, i) => t.append("tspan").attr("x", xx + (anchor === "end" ? -5 : 5)).attr("dy", i ? 14 : 0).text(s));
+      // on narrow charts annotations collide: keep the marker line, drop a label that overlaps an earlier one or the edge
+      const bb = t.node().getBBox(), boxes = g.node().__anno || (g.node().__anno = []);
+      if (a.label && (bb.x < 0 || bb.x + bb.width > W || boxes.some(o => bb.x < o.x + o.width + 3 && o.x < bb.x + bb.width + 3 && bb.y < o.y + o.height && o.y < bb.y + bb.height))) t.remove();
+      else boxes.push(bb);
     }
     for (const h of spec.hlines || []) {
       g.append("line").attr("class", "anno-h").attr("x1", m.l).attr("x2", W - m.r).attr("y1", y(h.y)).attr("y2", y(h.y));
@@ -95,7 +113,8 @@
 
   // ---------- time series: stacked area and/or lines ----------
   function timeseries(spec, body) {
-    const H = spec.height || 380, m = { t: 14, r: spec.endLabels ? 120 : 16, b: 30, l: 62 };
+    const W0 = body.node().clientWidth || 900;
+    const H = spec.height || (W0 < 560 ? 300 : 380), m = { t: 14, r: spec.endLabels ? Math.min(120, Math.round(W0 * 0.26)) : 16, b: 30, l: W0 < 560 ? 48 : 62 };
     const { svg, W } = svgIn(body, H);
     const X = spec.x.map(d => spec.xTime ? new Date(d) : d);
     const x = (spec.xTime ? d3.scaleUtc() : spec.xLog ? d3.scaleLog() : d3.scaleLinear()).domain(d3.extent(X)).range([m.l, W - m.r]);
@@ -121,24 +140,25 @@
     if (spec.endLabels) {
       const lab = lines.filter(s => !s.noLabel).map(s => { const i = s.values.length - 1 - [...s.values].reverse().findIndex(v => v != null); return { s, y: y(s.values[i]) }; });
       lab.sort((a, b) => a.y - b.y); for (let i = 1; i < lab.length; i++) if (lab[i].y - lab[i - 1].y < 14) lab[i].y = lab[i - 1].y + 14;
-      for (const l of lab) g.append("text").attr("class", "endlab").attr("x", W - m.r + 6).attr("y", l.y + 4).text(l.s.name);
+      for (const l of lab) fitText(g.append("text").attr("class", "endlab").attr("x", W - m.r + 6).attr("y", l.y + 4).text(l.s.name).node(), m.r - 8);
     }
     // x axis
     const xa = g.append("g").attr("class", "xaxis").attr("transform", `translate(0,${H - m.b})`);
     xa.append("line").attr("x1", m.l).attr("x2", W - m.r).attr("class", "base");
     const xt = spec.xTicks || (spec.xTime ? x.ticks(Math.min(12, W / 80)) : spec.xLog ? x.ticks(6).filter(t => [1, 2, 5].includes(+t.toExponential().charAt(0))) : x.ticks(Math.min(12, W / 70)));
     xa.selectAll("text").data(spec.xLabels ? X : xt).join("text").attr("x", x).attr("y", 18).attr("text-anchor", "middle").text((d, i) => spec.xLabels ? spec.xLabels[i] : spec.xTime ? tfYear(d) : (spec.xFmt ? fmt(d, spec.xFmt) : d));
+    thinLabels(xa.selectAll("text"));
     annotate(g, { ...spec, annotations: (spec.annotations || []).filter(a => a.x2 == null) }, x, y, m, H, W);
     // crosshair
     const ch = g.append("line").attr("class", "cross").attr("y1", m.t).attr("y2", H - m.b).style("opacity", 0);
     svg.append("rect").attr("x", m.l).attr("y", m.t).attr("width", W - m.l - m.r).attr("height", H - m.t - m.b).attr("fill", "transparent")
-      .on("pointermove", ev => {
+      .on("pointermove pointerdown", ev => {
         const [px] = d3.pointer(ev); const xv = x.invert(px);
         const i = d3.bisectCenter(X.map(Number), +xv); ch.attr("x1", x(X[i])).attr("x2", x(X[i])).style("opacity", 1);
         const rows = [...stacks].reverse().concat(lines).map(s => ({ color: s.color, value: fmt(s.values[i], spec.tipFmt || spec.yFmt), label: s.name }));
         if (spec.totalLabel) rows.unshift({ value: fmt(cum[i], spec.tipFmt || spec.yFmt), label: spec.totalLabel });
         showTip(ev, spec.xTime ? (spec.xUnit === "day" ? tfDay(X[i]) : spec.xUnit === "year" ? tfYear(X[i]) : tfMonth(X[i])) : (spec.xLabels ? spec.xLabels[i] : spec.xFmt ? fmt(X[i], spec.xFmt) : X[i]) + (spec.xSuffix || ""), rows);
-      }).on("pointerleave", () => { ch.style("opacity", 0); hideTip(); });
+      }).on("pointerleave", ev => { ch.style("opacity", 0); hideTip(ev); });
   }
 
   // ---------- vertical bars (histogram) ----------
@@ -163,6 +183,7 @@
     const every = Math.ceil(n / Math.max(4, W / 60));
     xa.selectAll("text").data(spec.x.map((d, i) => [d, i]).filter(([d, i]) => spec.xTicks ? spec.xTicks.includes(d) : i % every === 0)).join("text")
       .attr("x", ([d, i]) => x(i) + x.bandwidth() / 2).attr("y", 18).attr("text-anchor", "middle").text(([d]) => spec.xFmt ? fmt(d, spec.xFmt) : d);
+    thinLabels(xa.selectAll("text"));
     for (const a of spec.annotations || []) {
       const i = spec.x.indexOf(a.x); if (i < 0) continue;
       const xx = x(i) + x.bandwidth() / 2, yy = y(d3.sum(series, s => s.values[i] || 0));
@@ -171,40 +192,57 @@
     }
     svg.append("g").selectAll("rect").data(spec.x).join("rect").attr("x", (d, i) => x(i) - x.step() * x.paddingInner() / 2).attr("width", x.step())
       .attr("y", m.t).attr("height", H - m.t - m.b).attr("fill", "transparent")
-      .on("pointermove", (ev, d) => { const i = spec.x.indexOf(d); showTip(ev, (spec.xFmt ? fmt(d, spec.xFmt) : d) + (spec.xSuffix || ""), series.map(s => ({ color: s.color, value: fmt(s.values[i], spec.tipFmt || spec.yFmt), label: s.name }))); })
+      .on("pointermove pointerdown", (ev, d) => { const i = spec.x.indexOf(d); showTip(ev, (spec.xFmt ? fmt(d, spec.xFmt) : d) + (spec.xSuffix || ""), series.map(s => ({ color: s.color, value: fmt(s.values[i], spec.tipFmt || spec.yFmt), label: s.name }))); })
       .on("pointerleave", hideTip);
   }
 
   // ---------- horizontal ranking: bars or dots (dumbbell) ----------
   function ranking(spec, body) {
-    const rowH = spec.rowH || 22, m = { t: 22, r: 70, b: 8, l: spec.labelW || 190 };
-    const H = m.t + m.b + rowH * spec.rows.length;
+    const W0 = body.node().clientWidth || 900;
+    // narrow screens: the label column would eat the chart, so labels move onto their own line above each bar,
+    // value labels go to the right end of that line, and group headings get a line of their own
+    const narrow = W0 < 560 && (spec.labelW || 190) > W0 * 0.3;
+    const rowH = spec.rowH || 22, m = narrow ? { t: 22, r: 6, b: 8, l: 6 } : { t: 22, r: 70, b: 8, l: spec.labelW || 190 };
+    const lineH = narrow ? 14 : 0, grpH = narrow ? 22 : 0;
+    const ys = []; let acc = m.t;
+    spec.rows.forEach(r => { if (r.group && narrow) acc += grpH; ys.push(acc + lineH + rowH / 2); acc += rowH + lineH; });
+    const H = acc + m.b;
     const { svg, W } = svgIn(body, H);
-    const vals = spec.rows.flatMap(r => r.values.filter(v => v != null));
+    const vals = spec.rows.flatMap(r => r.values.filter(v => v != null)).concat(spec.mode === "dots" ? [] : spec.rows.map(r => d3.sum(r.values)));
     const x = d3.scaleLinear().domain([spec.xMin != null ? spec.xMin : Math.min(0, d3.min(vals)), spec.xMax || d3.max(vals) * 1.02]).nice().range([m.l, W - m.r]);
     const g = svg.append("g");
     const ticks = x.ticks(W < 700 ? 4 : 6);
     g.append("g").attr("class", "grid").selectAll("line").data(ticks).join("line").attr("x1", x).attr("x2", x).attr("y1", m.t - 6).attr("y2", H - m.b);
-    g.append("g").attr("class", "grid").selectAll("text").data(ticks).join("text").attr("x", x).attr("y", m.t - 10).attr("text-anchor", "middle").text(d => fmt(d, spec.xFmt));
+    g.append("g").attr("class", "grid").selectAll("text").data(ticks).join("text").attr("x", x).attr("y", m.t - 10)
+      .attr("text-anchor", (d, i) => narrow && i === 0 && x(d) < 20 ? "start" : narrow && x(d) > W - 20 ? "end" : "middle").text(d => fmt(d, spec.xFmt));
     if (spec.ref != null) g.append("line").attr("class", "anno-h").attr("x1", x(spec.ref)).attr("x2", x(spec.ref)).attr("y1", m.t - 6).attr("y2", H - m.b);
     spec.rows.forEach((r, i) => {
-      const yy = m.t + i * rowH + rowH / 2;
+      const yy = ys[i];
       const row = g.append("g").attr("class", "row");
-      if (r.group) g.append("text").attr("class", "grp").attr("x", 0).attr("y", yy + 4).text(r.group);
-      row.append("text").attr("class", "rlab" + (r.bold ? " b" : "")).attr("x", m.l - 8).attr("y", yy + 4).attr("text-anchor", "end").text(r.label);
+      const tot = spec.mode === "dots" ? d3.max(r.values.filter(v => v != null)) : d3.sum(r.values);
+      const vtxt = r.valueLabel || fmt(spec.mode === "dots" ? r.values[r.values.length - 1] : tot, spec.xFmt);
+      if (narrow) {
+        if (r.group) g.append("text").attr("class", "grp").attr("x", 0).attr("y", yy - rowH / 2 - lineH - 8).text(r.group);
+        const ly = yy - rowH * 0.34 - 4;
+        const vl = row.append("text").attr("class", "vlab").attr("x", W - m.r).attr("y", ly).attr("text-anchor", "end").text(vtxt);
+        const lab = row.append("text").attr("class", "rlab" + (r.bold ? " b" : "")).attr("x", m.l).attr("y", ly).text(r.label);
+        fitText(lab.node(), W - m.r - m.l - vl.node().getComputedTextLength() - 10);
+      } else {
+        if (r.group) g.append("text").attr("class", "grp").attr("x", 0).attr("y", yy + 4).text(r.group);
+        row.append("text").attr("class", "rlab" + (r.bold ? " b" : "")).attr("x", m.l - 8).attr("y", yy + 4).attr("text-anchor", "end").text(r.label);
+      }
       if (spec.mode === "dots") {
         const vs = r.values.filter(v => v != null);
         if (vs.length > 1) row.append("line").attr("class", "dumb").attr("x1", x(d3.min(vs))).attr("x2", x(d3.max(vs))).attr("y1", yy).attr("y2", yy);
         r.values.forEach((v, k) => v != null && row.append("circle").attr("cx", x(v)).attr("cy", yy).attr("r", 5.5).attr("fill", spec.colors[k]).attr("stroke", css("--surface")).attr("stroke-width", 2));
-        row.append("text").attr("class", "vlab").attr("x", x(d3.max(vs)) + 10).attr("y", yy + 4).text(r.valueLabel || fmt(r.values[r.values.length - 1], spec.xFmt));
+        if (!narrow) row.append("text").attr("class", "vlab").attr("x", x(d3.max(vs)) + 10).attr("y", yy + 4).text(vtxt);
       } else {
         let lo = 0;
         r.values.forEach((v, k) => { const x0 = x(Math.min(lo, lo + v)), x1 = x(Math.max(lo, lo + v)); row.append("rect").attr("x", x0 + (k ? 1 : 0)).attr("width", Math.max(0, x1 - x0 - (k ? 1 : 0))).attr("y", yy - rowH * 0.34).attr("height", rowH * 0.68).attr("rx", 2).attr("fill", r.color || spec.colors[k]); lo += v; });
-        const tot = d3.sum(r.values);
-        row.append("text").attr("class", "vlab").attr("x", x(Math.max(0, tot)) + 6).attr("y", yy + 4).text(r.valueLabel || fmt(tot, spec.xFmt));
+        if (!narrow) row.append("text").attr("class", "vlab").attr("x", x(Math.max(0, tot)) + 6).attr("y", yy + 4).text(vtxt);
       }
-      row.append("rect").attr("x", 0).attr("width", W).attr("y", yy - rowH / 2).attr("height", rowH).attr("fill", "transparent")
-        .on("pointermove", ev => showTip(ev, r.label, (r.tip || r.values.map((v, k) => ({ color: spec.colors[k], value: fmt(v, spec.xFmt), label: (spec.names || [])[k] }))))).on("pointerleave", hideTip);
+      row.append("rect").attr("x", 0).attr("width", W).attr("y", yy - rowH / 2 - lineH).attr("height", rowH + lineH).attr("fill", "transparent")
+        .on("pointermove pointerdown", ev => showTip(ev, r.label, (r.tip || r.values.map((v, k) => ({ color: spec.colors[k], value: fmt(v, spec.xFmt), label: (spec.names || [])[k] }))))).on("pointerleave", hideTip);
     });
   }
 
@@ -223,7 +261,7 @@
     g.append("g").attr("class", "grid").selectAll("line").data(yt).join("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", y).attr("y2", y);
     g.append("g").attr("class", "grid").selectAll("text").data(yt).join("text").attr("x", m.l - 8).attr("y", d => y(d) + 4).attr("text-anchor", "end").text(d => fmt(d, spec.yFmt));
     g.append("g").attr("class", "grid").selectAll("line").data(xt).join("line").attr("y1", m.t).attr("y2", H - m.b).attr("x1", x).attr("x2", x);
-    g.append("g").attr("class", "xaxis").selectAll("text").data(xt).join("text").attr("x", x).attr("y", H - m.b + 18).attr("text-anchor", "middle").text(d => fmt(d, spec.xFmt));
+    thinLabels(g.append("g").attr("class", "xaxis").selectAll("text").data(xt).join("text").attr("x", x).attr("y", H - m.b + 18).attr("text-anchor", "middle").text(d => fmt(d, spec.xFmt)));
     g.append("text").attr("class", "axt").attr("x", W - m.r).attr("y", H - 6).attr("text-anchor", "end").text(spec.xLabel + " →");
     g.append("text").attr("class", "axt").attr("x", m.l - 54).attr("y", m.t - 2 + 0).attr("transform", `rotate(-90 ${m.l - 48} ${m.t})`).attr("text-anchor", "end").text("← " + spec.yLabel);
     if (spec.fit) g.append("path").attr("class", "fit").attr("d", d3.line()(spec.fit.map(([a, b]) => [x(a), y(b)])));
@@ -233,16 +271,17 @@
       .attr("fill", col).attr("fill-opacity", spec.opacity || 0.7).attr("stroke", css("--surface")).attr("stroke-width", 1);
     const lab = P.filter(d => d.show);
     g.append("g").selectAll("text").data(lab).join("text").attr("class", "plab").attr("x", d => x(d.x) + (d.dx != null ? d.dx : 6)).attr("y", d => y(d.y) + (d.dy != null ? d.dy : -6))
-      .attr("text-anchor", d => d.anchor || "start").text(d => d.label);
+      .attr("text-anchor", d => d.anchor || "start").text(d => d.label)
+      .each(function (d) { const b = this.getBBox(); if (b.x + b.width > W - 2) d3.select(this).attr("text-anchor", "end").attr("x", x(d.x) - 6); else if (b.x < 2) d3.select(this).attr("text-anchor", "start").attr("x", x(d.x) + 6); });
     const del = d3.Delaunay.from(P, d => x(d.x), d => y(d.y));
     const hl = g.append("circle").attr("r", 7).attr("fill", "none").attr("stroke", css("--ink")).attr("stroke-width", 1.5).style("opacity", 0);
     svg.append("rect").attr("x", m.l).attr("y", m.t).attr("width", W - m.l - m.r).attr("height", H - m.t - m.b).attr("fill", "transparent")
-      .on("pointermove", ev => {
+      .on("pointermove pointerdown", ev => {
         const [px, py] = d3.pointer(ev); const i = del.find(px, py); const d = P[i];
         if (Math.hypot(x(d.x) - px, y(d.y) - py) > 30) { hl.style("opacity", 0); return hideTip(); }
         hl.attr("cx", x(d.x)).attr("cy", y(d.y)).attr("r", Math.max(2.5, rS(d.r)) + 3).style("opacity", 1);
         showTip(ev, d.label, [{ value: fmt(d.y, spec.yFmt), label: spec.yLabel }, { value: fmt(d.x, spec.xFmt), label: spec.xLabel }].concat(d.extra || []));
-      }).on("pointerleave", () => { hl.style("opacity", 0); hideTip(); });
+      }).on("pointerleave", ev => { hl.style("opacity", 0); hideTip(ev); });
   }
 
   // ---------- choropleth from precomputed SVG paths ----------
@@ -261,13 +300,13 @@
     g.selectAll("path").data(geo.ids).join("path").attr("d", (d, i) => geo.paths[i])
       .attr("fill", d => { const v = vals.get(d); return v == null ? css("--nodata") : color(Math.max(ext[0], Math.min(ext[1], v))); })
       .attr("stroke", spec.stroke === false ? "none" : css("--surface")).attr("stroke-width", spec.strokeW || 0.3)
-      .on("pointermove", function (ev, d) {
+      .on("pointermove pointerdown", function (ev, d) {
         d3.select(this).raise().attr("stroke", css("--ink")).attr("stroke-width", 1.2);
         const i = geo.ids.indexOf(d);
         const ex = (spec.extra && spec.extra[d]) || [];
         showTip(ev, geo.names[i], [{ value: fmt(vals.get(d), spec.fmt), label: spec.valueLabel }].concat(ex.map(e => ({ value: e[0], label: e[1] }))));
       })
-      .on("pointerleave", function () { d3.select(this).attr("stroke", spec.stroke === false ? "none" : css("--surface")).attr("stroke-width", spec.strokeW || 0.3); hideTip(); });
+      .on("pointerleave", function (ev) { d3.select(this).attr("stroke", spec.stroke === false ? "none" : css("--surface")).attr("stroke-width", spec.strokeW || 0.3); hideTip(ev); });
     if (geo.outline) svg.append("path").attr("d", geo.outline).attr("fill", "none").attr("stroke", css("--ink2")).attr("stroke-width", 0.6).attr("pointer-events", "none");
     for (const l of spec.labels || []) {
       svg.append("text").attr("class", "maplab-h").attr("x", l[0]).attr("y", l[1]).text(l[2]);
@@ -303,7 +342,7 @@
     spec.values.forEach((row, j) => row.forEach((v, i) => {
       g.append("rect").attr("x", m.l + i * w).attr("y", m.t + j * ch).attr("width", Math.max(0.5, w - (w > 4 ? 1 : 0))).attr("height", ch - 1)
         .attr("fill", v == null ? "transparent" : color(v))
-        .on("pointermove", ev => v != null && showTip(ev, (spec.tipHead ? spec.tipHead(i, j) : `${spec.yLabels[j]} · ${spec.xLabels[i]}`), [{ value: fmt(v, spec.fmt), label: spec.valueLabel }]))
+        .on("pointermove pointerdown", ev => v != null && showTip(ev, (spec.tipHead ? spec.tipHead(i, j) : `${spec.yLabels[j]} · ${spec.xLabels[i]}`), [{ value: fmt(v, spec.fmt), label: spec.valueLabel }]))
         .on("pointerleave", hideTip);
     }));
     g.selectAll(".yl").data(spec.yLabels).join("text").attr("class", "hl").attr("x", m.l - 6).attr("y", (d, j) => m.t + j * ch + ch * 0.75).attr("text-anchor", "end").text(d => d);
@@ -338,9 +377,9 @@
       }
       const ch = svg.append("line").attr("class", "cross").attr("y1", m.t).attr("y2", H - m.b).style("opacity", 0);
       svg.append("rect").attr("x", m.l).attr("y", 0).attr("width", W - m.l - m.r).attr("height", H).attr("fill", "transparent")
-        .on("pointermove", ev => { const [px] = d3.pointer(ev); const i = d3.bisectCenter(X.map(Number), +x.invert(px)); ch.attr("x1", x(X[i])).attr("x2", x(X[i])).style("opacity", 1);
+        .on("pointermove pointerdown", ev => { const [px] = d3.pointer(ev); const i = d3.bisectCenter(X.map(Number), +x.invert(px)); ch.attr("x1", x(X[i])).attr("x2", x(X[i])).style("opacity", 1);
           showTip(ev, p.title + " · " + (spec.xTime ? tfYear(X[i]) : X[i]), p.series.map(s => ({ color: s.color, value: fmt(s.values[i], spec.tipFmt || spec.yFmt), label: s.name }))); })
-        .on("pointerleave", () => { ch.style("opacity", 0); hideTip(); });
+        .on("pointerleave", ev => { ch.style("opacity", 0); hideTip(ev); });
     }
   }
 

@@ -80,7 +80,7 @@ svg { display: block; overflow: visible; font-family: inherit; }
 .row:hover .rlab { font-weight: 700; }
 .mapwrap { position: relative; }
 svg.map { width: 100%; height: auto; max-height: 820px; }
-.maplegend { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.maplegend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-bottom: 6px; }
 .lgt { fill: var(--ink2); font-size: 11.5px; }
 .lgtitle { color: var(--ink2); font-size: 13px; }
 .maplab, .maplab-h { font-size: 11px; pointer-events: none; text-anchor: middle; }
@@ -95,14 +95,14 @@ svg.map { width: 100%; height: auto; max-height: 820px; }
 .tile-l { font-size: 15px; margin-top: 4px; }
 .tile-s { font-size: 13px; color: var(--ink2); margin-top: 2px; }
 .tip { position: fixed; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--grid);
-  box-shadow: 0 4px 18px rgba(0,0,0,.12); border-radius: 6px; padding: 8px 10px; font-size: 13px; z-index: 10; max-width: 320px; transition: opacity .08s; }
+  box-shadow: 0 4px 18px rgba(0,0,0,.12); border-radius: 6px; padding: 8px 10px; font-size: 13px; z-index: 10; max-width: min(320px, 92vw); transition: opacity .08s; }
 .tip-h { color: var(--ink2); margin-bottom: 3px; font-size: 12.5px; }
 .tip-r { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
 .tip-r b { font-variant-numeric: tabular-nums; }
 .tip-k { width: 12px; height: 3px; border-radius: 2px; display: inline-block; }
 .tip-l { color: var(--ink2); }
 .loading { color: var(--ink2); }
-.facts { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 0 40px; counter-reset: f; }
+.facts { list-style: none; padding: 0; margin: 8px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 0 40px; counter-reset: f; }
 .fact { border-top: 1px solid var(--grid); padding: 14px 0 18px; counter-increment: f; }
 .fact-tag { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--ink2); }
 .fact-tag::before { content: counter(f, decimal-leading-zero) " · "; font-variant-numeric: tabular-nums; }
@@ -120,6 +120,18 @@ svg.map { width: 100%; height: auto; max-height: 820px; }
 .fact-t { font-size: 14px; color: var(--ink2); line-height: 1.45; }
 footer { margin-top: 70px; color: var(--ink2); font-size: 13px; border-top: 1px solid var(--grid); padding-top: 14px; max-width: 900px; }
 @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } header.top h1 { font-size: 32px; } .fig h2, .fig.wide h2 { font-size: 23px; } }
+@media (max-width: 560px) {
+  main { padding: 24px 16px 60px; }
+  header.top p { font-size: 17px; }
+  .fig { margin-top: 26px; }
+  .fig h2, .fig.wide h2 { font-size: 20px; }
+  .legend { font-size: 13px; gap: 4px 14px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 14px; }
+  .tile-v { font-size: 30px; }
+  .tile-l { font-size: 14px; }
+  .mult { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+  .maplegend svg { max-width: 100%; }
+}
 </style>
 </head>
 <body>
@@ -143,9 +155,12 @@ footer { margin-top: 70px; color: var(--ink2); font-size: 13px; border-top: 1px 
   renderAll(document.getElementById("root"));
   const toc = document.getElementById("toc");
   document.querySelectorAll("h3.sec").forEach((h, i) => { h.id = "s" + i; const a = document.createElement("a"); a.href = "#s" + i; a.textContent = h.textContent; toc.appendChild(a); });
-  let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { renderAll(document.getElementById("root")); document.querySelectorAll("h3.sec").forEach((h, i) => h.id = "s" + i); }, 250); });
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => renderAll(document.getElementById("root")));
-  const themeObs = new MutationObserver(() => renderAll(document.getElementById("root")));
+  const rerender = () => { renderAll(document.getElementById("root")); document.querySelectorAll("h3.sec").forEach((h, i) => h.id = "s" + i); };
+  // phones fire resize when the address bar shows or hides while scrolling: only redraw when the width really changed
+  let rt, lastW = innerWidth;
+  addEventListener("resize", () => { if (innerWidth === lastW) return; lastW = innerWidth; clearTimeout(rt); rt = setTimeout(rerender, 250); });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", rerender);
+  const themeObs = new MutationObserver(rerender);
   themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 </script>
 </body>
