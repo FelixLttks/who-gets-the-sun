@@ -21,6 +21,10 @@ def de(x, d=0):
     s = f"{x:,.{d}f}"
     return s.replace(",", "X").replace(".", ",").replace("X", ".")
 def pct(x, d=0): return de(100 * x, d).replace("-", "−") + " %"
+def rng(lo, hi):
+    """Range of two shares as '70–82 %'; a single value if both round to the same."""
+    a, b = pct(lo), pct(hi)
+    return b if a == b else a.replace(" %", "") + "–" + b
 def r(v, d=3):
     if hasattr(v, "__len__") and not isinstance(v, str): return [r(x, d) for x in list(v)]
     return None if v is None or (isinstance(v, float) and not np.isfinite(v)) or pd.isna(v) else round(float(v), d)
@@ -141,7 +145,7 @@ tiles = {"id": "tiles", "type": "tiles", "wide": True, "title": f"{de(n_act / 1e
              {"value": de(n_act / 1e6, 2) + " Mio", "label": "Anlagen in Betrieb", "sub": f"{de(last12.shape[0] / 1e3, 0)} Tsd. in den letzten 12 Monaten"},
              {"value": pct(share_balkon_n), "label": "davon Balkonkraftwerke", "sub": f"aber nur {pct(act[act.seg == 'balkon'].kw.sum() / act.kw.sum(), 1)} der Leistung"},
              {"value": pct(share_frei_kw), "label": "der Leistung auf Freiflächen", "sub": f"in nur {de((act.seg == 'frei').sum() / 1e3, 0)} Tsd. Anlagen"},
-             {"value": pct(new_small.speicher.mean()), "label": "neuer Hausdach-Anlagen 2026 mit Speicher", "sub": "Dach bis 30 kWp"},
+             {"value": rng(new_small.speicher.fillna(False).astype(bool).mean(), new_small.speicher.mean()), "label": "neuer Hausdach-Anlagen 2026 mit Speicher", "sub": "Dach bis 30 kWp; Spanne wegen fehlender Angaben"},
          ], "source": SRC_M}
 
 # ------------------------------------------------------------------ maps
@@ -360,30 +364,39 @@ small["ow"] = small.Hauptausrichtung.isin(["Ost-West"]) | (small.Hauptausrichtun
 small["flach"] = catmask(small.HauptausrichtungNeigungswinkel, lambda c: c.startswith("5 - 20"))
 small["voll"] = small.Einspeisungsart == "Volleinspeisung"
 small["b70"] = catmask(small.Leistungsbegrenzung, lambda c: "70" in c)
-tr = small.groupby("y")[["speicher", "voll", "b70", "ow"]].mean()
+# the storage field is empty for many recent units (2024: 28 %). Upper value: share among units with an answer.
+# Lower value: empty counted as "no storage". The charts show the range between both.
+small["sp0"] = small.speicher.fillna(False).astype(bool)
+tr = small.groupby("y")[["speicher", "sp0", "voll", "b70", "ow"]].mean()
 c_trends = {"id": "trends", "type": "timeseries", "xTime": False, "wide": False, "endLabels": True,
-            "title": f"2010 speisten {pct(tr.voll.loc[2010])} voll ein, 2026 haben {pct(tr.speicher.loc[2026])} einen Speicher",
+            "title": f"2010 speisten {pct(tr.voll.loc[2010])} voll ein, 2026 haben {rng(tr.sp0.loc[2026], tr.speicher.loc[2026])} einen Speicher",
             "subtitle": "Anteil neuer Dachanlagen bis 30 kWp mit dem jeweiligen Merkmal, nach Inbetriebnahmejahr",
             "x": [int(v) for v in tr.index], "series": [
-                {"name": "mit Speicher", "color": "var(--s3)", "values": r(tr.speicher.values)},
+                {"name": "mit Speicher", "color": "var(--s3)", "values": r(tr.speicher.values), "band": [r(tr.sp0.values), r(tr.speicher.values)], "rangeTip": True},
                 {"name": "auf 70 % gedrosselt", "color": "var(--s4)", "values": r(tr.b70.values)},
                 {"name": "Volleinspeisung", "color": "var(--s1)", "values": r(tr.voll.values)},
                 {"name": "Ost-West-Dach", "color": "var(--s2)", "values": r(tr.ow.values)}],
             "yFmt": "pct", "yMin": 0, "source": SRC_M,
-            "note": "70-%-Regel: Pflicht für kleine Anlagen ohne Steuerbox 2012–2022. Ost-West = Hauptausrichtung Ost oder West mit zweiter Ausrichtung, oder ausdrücklich Ost-West."}
+            "note": f"Fläche beim Speicher: Bei vielen neuen Anlagen fehlt die Angabe (2024: {pct(small[small.y == 2024].speicher.isna().mean())}). Obere Kante: Anteil unter den Anlagen mit Angabe; untere Kante: fehlende Angaben als „ohne Speicher“ gezählt. 70-%-Regel: Pflicht für kleine Anlagen ohne Steuerbox 2012–2022. Ost-West = Hauptausrichtung Ost oder West mit zweiter Ausrichtung, oder ausdrücklich Ost-West."}
 
 # storage by Land, small multiples
 sl = small.groupby(["land", "y"]).speicher.mean().unstack(0)
+sl0 = small.groupby(["land", "y"]).sp0.mean().unstack(0)
 nat = small.groupby("y").speicher.mean()
+nat0 = small.groupby("y").sp0.mean()
 order = sl.loc[2025].sort_values(ascending=False).index
 c_sp = {"id": "speicher_laender", "type": "multiples", "xTime": False, "wide": True, "x": [int(v) for v in sl.index], "xTicks": [2012, 2019, 2026], "yMax": 1, "yFmt": "pct",
         "title": f"Speicher-Land Bayern? Die Quote liegt fast überall bei {pct(nat.loc[2025] - 0.05, 0).split(' ')[0]}–{pct(nat.loc[2025] + 0.05)}",
         "subtitle": "Anteil neuer Dachanlagen bis 30 kWp mit Batteriespeicher am selben Ort",
         "legend": [{"label": "Bundesland", "color": "var(--s3)", "kind": "line"}, {"label": "Deutschland", "color": "var(--ink2)", "kind": "dash"}],
-        "panels": [{"title": LAND_NAMES.get(l, l), "sub": f"2025: {pct(sl.loc[2025, l])}", "series": [{"name": "Deutschland", "color": "var(--ink2)", "dash": True, "width": 1, "values": r(nat.values)}, {"name": LAND_NAMES.get(l, l), "color": "var(--s3)", "values": r(sl[l].values)}]} for l in order],
+        "panels": [{"title": LAND_NAMES.get(l, l), "sub": f"2025: {rng(sl0.loc[2025, l], sl.loc[2025, l])}", "series": [{"name": "Deutschland", "color": "var(--ink2)", "dash": True, "width": 1, "values": r(nat.values)}, {"name": LAND_NAMES.get(l, l), "color": "var(--s3)", "values": r(sl[l].values), "band": [r(sl0[l].values), r(sl[l].values)], "rangeTip": True}]} for l in order],
         "source": SRC_M}
 spread = sl.loc[2025]
-c_sp["title"] = f"Der Speicher ist Standard: {pct(nat.loc[2025])} der neuen Hausdächer 2025, in jedem Land mindestens {pct(spread.min())}"
+c_sp["title"] = f"Der Speicher ist Standard: {rng(nat0.loc[2025], nat.loc[2025])} der neuen Hausdach-Anlagen 2025 haben einen Speicher"
+c_sp["legend"] = [{"label": "Bundesland", "color": "var(--s3)", "kind": "line"}, {"label": "Spanne wegen fehlender Angaben", "color": "var(--s3)", "kind": "band"}, {"label": "Deutschland", "color": "var(--ink2)", "kind": "dash"}]
+c_sp["note"] = (f"Bei {pct(small[small.y == 2025].speicher.isna().mean())} der neuen Anlagen 2025 (2024: {pct(small[small.y == 2024].speicher.isna().mean())}) ist das Feld „Speicher am selben Ort“ leer. "
+                f"Linie: Anteil unter den Anlagen mit Angabe. Untere Kante der Fläche: fehlende Angaben als „ohne Speicher“ gezählt. Der wahre Wert liegt dazwischen. "
+                f"Die Länder liegen 2025 zwischen {pct(spread.min())} und {pct(spread.max())} (Linie).")
 
 # balcony: inverter class over time
 bk = df.loc[(df.seg == "balkon") & (df.ibn >= "2019-01-01") & (df.ibn < "2026-12-01"), ["ibn", "wr_kw", "kw"]]

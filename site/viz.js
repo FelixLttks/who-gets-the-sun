@@ -38,6 +38,8 @@
   const hideTip = ev => { if (ev && ev.pointerType === "touch") return; tip.style("opacity", 0); };
   addEventListener("scroll", () => tip.style("opacity", 0), { passive: true });
   document.addEventListener("pointerdown", ev => { if (!ev.target.closest("svg")) tip.style("opacity", 0); });
+  // tooltip value of series s at index i; series with rangeTip show "low–high" from their band
+  const tipVal = (s, i, f) => s.rangeTip && s.band && s.band[0][i] != null ? fmt(s.band[0][i], f).replace(/\s*%$/, "") + "–" + fmt(s.band[1][i], f) : fmt(s.values[i], f);
   // remove axis labels that overlap the previous visible one (narrow screens)
   function thinLabels(sel) {
     let right = -Infinity;
@@ -62,6 +64,7 @@
         if (l.kind === "line" || l.kind === "dash")
           it.append("svg").attr("width", 26).attr("height", 10).append("line").attr("x1", 1).attr("x2", 25).attr("y1", 5).attr("y2", 5)
             .attr("stroke", l.color).attr("stroke-width", 2.5).attr("stroke-dasharray", l.kind === "dash" ? "5 3" : null);
+        else if (l.kind === "band") it.append("span").attr("class", "lg-sw").style("background", l.color).style("opacity", 0.35);
         else if (l.kind === "dot") it.append("span").attr("class", "lg-dot").style("background", l.color);
         else it.append("span").attr("class", "lg-sw").style("background", l.color);
         it.append("span").text(l.label);
@@ -155,7 +158,7 @@
       .on("pointermove pointerdown", ev => {
         const [px] = d3.pointer(ev); const xv = x.invert(px);
         const i = d3.bisectCenter(X.map(Number), +xv); ch.attr("x1", x(X[i])).attr("x2", x(X[i])).style("opacity", 1);
-        const rows = [...stacks].reverse().concat(lines).map(s => ({ color: s.color, value: fmt(s.values[i], spec.tipFmt || spec.yFmt), label: s.name }));
+        const rows = [...stacks].reverse().concat(lines).map(s => ({ color: s.color, value: tipVal(s, i, spec.tipFmt || spec.yFmt), label: s.name }));
         if (spec.totalLabel) rows.unshift({ value: fmt(cum[i], spec.tipFmt || spec.yFmt), label: spec.totalLabel });
         showTip(ev, spec.xTime ? (spec.xUnit === "day" ? tfDay(X[i]) : spec.xUnit === "year" ? tfYear(X[i]) : tfMonth(X[i])) : (spec.xLabels ? spec.xLabels[i] : spec.xFmt ? fmt(X[i], spec.xFmt) : X[i]) + (spec.xSuffix || ""), rows);
       }).on("pointerleave", ev => { ch.style("opacity", 0); hideTip(ev); });
@@ -381,13 +384,14 @@
         svg.append("g").attr("class", "xaxis small").selectAll("text").data(xt).join("text").attr("x", d => x(spec.xTime ? new Date(d) : d)).attr("y", H - 4).attr("text-anchor", "middle").text(d => spec.xTime ? tfYear(new Date(d)) : d);
       }
       for (const s of p.series) {
+        if (s.band) svg.append("path").attr("d", d3.area().defined((d, i) => s.band[0][i] != null).x((d, i) => x(X[i])).y0((d, i) => y(s.band[0][i])).y1((d, i) => y(s.band[1][i]))(X)).attr("fill", s.color).attr("opacity", 0.22);
         if (s.area) svg.append("path").attr("d", d3.area().defined(v => v != null).x((d, i) => x(X[i])).y0(y(0)).y1(d => y(d))(s.values)).attr("fill", s.color).attr("opacity", 0.85);
         else svg.append("path").attr("d", d3.line().defined(v => v != null).x((d, i) => x(X[i])).y(d => y(d))(s.values)).attr("fill", "none").attr("stroke", s.color).attr("stroke-width", s.width || 1.6).attr("stroke-dasharray", s.dash ? "3 2" : null);
       }
       const ch = svg.append("line").attr("class", "cross").attr("y1", m.t).attr("y2", H - m.b).style("opacity", 0);
       svg.append("rect").attr("x", m.l).attr("y", 0).attr("width", W - m.l - m.r).attr("height", H).attr("fill", "transparent")
         .on("pointermove pointerdown", ev => { const [px] = d3.pointer(ev); const i = d3.bisectCenter(X.map(Number), +x.invert(px)); ch.attr("x1", x(X[i])).attr("x2", x(X[i])).style("opacity", 1);
-          showTip(ev, p.title + " · " + (spec.xTime ? tfYear(X[i]) : X[i]), p.series.map(s => ({ color: s.color, value: fmt(s.values[i], spec.tipFmt || spec.yFmt), label: s.name }))); })
+          showTip(ev, p.title + " · " + (spec.xTime ? tfYear(X[i]) : X[i]), p.series.map(s => ({ color: s.color, value: tipVal(s, i, spec.tipFmt || spec.yFmt), label: s.name }))); })
         .on("pointerleave", ev => { ch.style("opacity", 0); hideTip(ev); });
       if (spec.endValues === "right") {
         // value of the highest group for every series, pushed apart if they would overlap
