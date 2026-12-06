@@ -138,7 +138,6 @@ parties = {"CDU": ["CDU", "CSU"], "SPD": ["SPD"], "GRUENE": ["GRÜNE"], "AFD": [
            "BSW": ["BSW"], "FDP": ["FDP"]}
 def votes(key):
     g = num.groupby(key).sum(numeric_only=True)
-    valid = g["Gültige"] if "Gültige" in g else None
     r = pd.DataFrame(index=g.index)
     tot = g[[c for c in g.columns if c not in ("Wahlberechtigte", "Waehlende", "Ungültige", "Gültige")]].sum(axis=1)
     for k, cols in parties.items():

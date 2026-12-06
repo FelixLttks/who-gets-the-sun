@@ -2,7 +2,6 @@
 import json
 from pathlib import Path
 import geopandas as gpd
-from shapely.ops import unary_union
 
 ROOT = Path(__file__).resolve().parents[1]
 I, S = ROOT / "data/interim", ROOT / "site"

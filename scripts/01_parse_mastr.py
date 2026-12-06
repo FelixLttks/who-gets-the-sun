@@ -4,7 +4,7 @@ Usage: python scripts/01_parse_mastr.py data/raw/mastr/mastr.zip data/interim/ma
 Parses EinheitenSolar_*.xml, EinheitenStromSpeicher_*.xml, AnlagenStromSpeicher_*.xml,
 EinheitenWind.xml (light), Katalogwerte.xml, Katalogkategorien.xml.
 """
-import sys, zipfile, re, io
+import sys, zipfile, re
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import pandas as pd

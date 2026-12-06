@@ -56,7 +56,7 @@ c_baro = {"id": "barometer", "type": "ranking", "mode": "dots", "wide": True, "c
           "source": f"{SRC_M}; {SRC_Z}; RKI GISD; KBA; VGRdL; Bundeswahlleiterin; DWD"}
 adj_sorted = sorted(rows_b, key=lambda t: -t[2])
 _top = [t[0] for t in adj_sorted if t[0] != "Sonneneinstrahlung"][:3]
-c_baro["title"] = (f"Rechnet man die Wohnform heraus, schrumpfen fast alle Zusammenhänge. Übrig bleiben Sonne, Familien mit Kindern und Unionswähler"
+c_baro["title"] = ("Rechnet man die Wohnform heraus, schrumpfen fast alle Zusammenhänge. Übrig bleiben Sonne, Familien mit Kindern und Unionswähler"
                    if set(_top) == {"CDU/CSU", "Haushaltsgröße", "Anteil unter 18 Jahren"} else
                    f"Rechnet man die Wohnform heraus, schrumpfen fast alle Zusammenhänge. Übrig bleiben Sonne, {_top[0]}, {_top[1]} und {_top[2]}")
 
