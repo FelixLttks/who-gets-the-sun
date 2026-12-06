@@ -369,8 +369,17 @@
       if (yMin < 0) svg.append("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", y(0)).attr("y2", y(0)).attr("stroke", css("--ink2")).attr("stroke-width", 1);
       svg.append("g").attr("class", "grid").selectAll("line").data(yt).join("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", y).attr("y2", y);
       svg.append("g").attr("class", "grid small").selectAll("text").data(yt).join("text").attr("x", m.l - 4).attr("y", d => y(d) + 3).attr("text-anchor", "end").text(d => fmt(d, spec.yFmt));
-      const xt = spec.xTicks || x.ticks(3);
-      svg.append("g").attr("class", "xaxis small").selectAll("text").data(xt).join("text").attr("x", d => x(spec.xTime ? new Date(d) : d)).attr("y", H - 4).attr("text-anchor", "middle").text(d => spec.xTime ? tfYear(new Date(d)) : d);
+      if (spec.ref != null) svg.append("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", y(spec.ref)).attr("y2", y(spec.ref)).attr("stroke", css("--ink2")).attr("stroke-width", 1).attr("stroke-dasharray", "3 3");
+      if (p.xl) {
+        // panel-specific axis: value of the lowest group on the left, highest on the right
+        const xa = svg.append("g").attr("class", "xaxis small");
+        xa.append("text").attr("x", m.l).attr("y", H - 4).attr("text-anchor", "start").text(p.xl[0]);
+        xa.append("text").attr("x", W - m.r).attr("y", H - 4).attr("text-anchor", "end").text(p.xl[1]);
+        xa.append("text").attr("x", (m.l + W - m.r) / 2).attr("y", H - 4).attr("text-anchor", "middle").text(p.xl[2] || "→");
+      } else {
+        const xt = spec.xTicks || x.ticks(3);
+        svg.append("g").attr("class", "xaxis small").selectAll("text").data(xt).join("text").attr("x", d => x(spec.xTime ? new Date(d) : d)).attr("y", H - 4).attr("text-anchor", "middle").text(d => spec.xTime ? tfYear(new Date(d)) : d);
+      }
       for (const s of p.series) {
         if (s.area) svg.append("path").attr("d", d3.area().defined(v => v != null).x((d, i) => x(X[i])).y0(y(0)).y1(d => y(d))(s.values)).attr("fill", s.color).attr("opacity", 0.85);
         else svg.append("path").attr("d", d3.line().defined(v => v != null).x((d, i) => x(X[i])).y(d => y(d))(s.values)).attr("fill", "none").attr("stroke", s.color).attr("stroke-width", s.width || 1.6).attr("stroke-dasharray", s.dash ? "3 2" : null);
@@ -380,6 +389,16 @@
         .on("pointermove pointerdown", ev => { const [px] = d3.pointer(ev); const i = d3.bisectCenter(X.map(Number), +x.invert(px)); ch.attr("x1", x(X[i])).attr("x2", x(X[i])).style("opacity", 1);
           showTip(ev, p.title + " · " + (spec.xTime ? tfYear(X[i]) : X[i]), p.series.map(s => ({ color: s.color, value: fmt(s.values[i], spec.tipFmt || spec.yFmt), label: s.name }))); })
         .on("pointerleave", ev => { ch.style("opacity", 0); hideTip(ev); });
+      if (spec.endValues) {
+        // first and last value of the main series, so the size of the gap can be read without the axis
+        const s = p.series[p.series.length - 1], n = s.values.length - 1;
+        [[0, "start", 4], [n, "end", -4]].forEach(([i, anc, dx]) => {
+          const v = s.values[i]; if (v == null) return;
+          const cx = x(X[i]), cy = y(v);
+          svg.append("circle").attr("cx", cx).attr("cy", cy).attr("r", 3).attr("fill", s.color).style("pointer-events", "none");
+          svg.append("text").attr("class", "endval").attr("x", cx + dx).attr("y", cy < m.t + 14 ? cy + 13 : cy - 6).attr("text-anchor", anc).style("pointer-events", "none").text(fmt(v, spec.yFmt));
+        });
+      }
     }
   }
 

@@ -118,16 +118,23 @@ for v, (nm, f_) in cov.items():
     d_["bin"] = pd.qcut(d_[v].rank(method="first"), 10, labels=False)
     g_ = d_.groupby("bin")
     w_ = g_.apply(lambda s: np.average(s.w_dach, weights=s["pop"]), include_groups=False) / mean_w
-    lo_, hi_ = d_[v].quantile(0.05), d_[v].quantile(0.95)
+    med_ = g_[v].median()  # typical value in the lowest and the highest group, shown at the ends of the x axis
     fm = (lambda x: pct(x)) if f_ == "pct" else (lambda x: de(x, 0) + " %") if f_ == "pct100" else (lambda x: de(x, 1 if f_ == "d1" else 0))
-    spreads[nm] = w_.iloc[-1] / w_.iloc[0]
-    panels2.append({"title": nm, "sub": f"niedrig ({fm(lo_)}) → hoch ({fm(hi_)})", "series": [{"name": "Dach-Solar pro Kopf", "color": "var(--s2)", "width": 2, "values": r(w_.values)}]})
+    if v == "dichte": fm = lambda x: de(x, 0) + "/km²"
+    if v == "einkommen": fm = lambda x: de(x / 1000, 1) + " Tsd. €"
+    if v == "strahlung": fm = lambda x: de(x, 0) + " kWh/m²"
+    if v == "alter": fm = lambda x: de(x, 1) + " J."
+    spreads[nm] = sp_ = w_.iloc[-1] / w_.iloc[0]
+    eff_ = f"{de(sp_, 1 if sp_ < 3 else 0)}-mal so viel wie" if sp_ >= 1 else f"{pct(1 - sp_)} weniger als"
+    panels2.append({"title": nm, "sub": f"Rechts {eff_} links", "xl": [fm(med_.iloc[0]), fm(med_.iloc[-1])],
+                    "series": [{"name": "Dach-Solar pro Kopf", "color": "var(--s2)", "width": 2, "values": r(w_.values)}]})
 panels2.sort(key=lambda p_: -abs(np.log(spreads[p_["title"]])))
-c_cov = {"id": "zusammenhaenge", "type": "multiples", "xTime": False, "wide": True, "x": list(range(1, 11)), "xTicks": [1, 5, 10], "yFmt": "pct", "yMin": 0, "yMax": 3.5,
+_fw = next(p_ for p_ in panels2 if p_["title"] == "Fernwärme")["series"][0]["values"]
+c_cov = {"id": "zusammenhaenge", "type": "multiples", "xTime": False, "wide": True, "x": list(range(1, 11)), "xTicks": [1, 5, 10], "yFmt": "pct", "yMin": 0, "yMax": 3.5, "ref": 1, "endValues": True,
          "title": "Was mit viel Solar einhergeht: elf Merkmale im Vergleich",
-         "subtitle": "Dach-Solar pro Kopf relativ zum Durchschnitt (= 100 %), PLZ-Gebiete in zehn gleich große Gruppen nach dem jeweiligen Merkmal sortiert (roh, unbereinigt)",
+         "subtitle": "So liest man ein Kästchen: Alle PLZ-Gebiete werden nach einem Merkmal in zehn gleich große Gruppen sortiert, links die mit dem niedrigsten Wert, rechts die mit dem höchsten. Die Linie zeigt das Dach-Solar pro Kopf jeder Gruppe, gemessen am Bundesschnitt (gestrichelt = 100 %).",
          "panels": panels2, "source": f"{SRC_M}; {SRC_Z}; DWD; VGRdL",
-         "note": "Sortiert nach Stärke des Zusammenhangs. Viele Merkmale hängen untereinander zusammen (Einfamilienhaus ↔ Eigentum ↔ geringe Dichte); das bereinigte Modell weiter oben trennt sie."}
+         "note": f"Unter der Achse: typischer Wert in der niedrigsten und der höchsten Gruppe. Beispiel Fernwärme: In den PLZ-Gebieten mit kaum Fernwärme liegt {pct(_fw[0])} des Schnitts auf den Dächern, in denen mit viel Fernwärme nur {pct(_fw[-1])}, also {pct(1 - _fw[-1] / _fw[0])} weniger. Rohe Zusammenhänge, sortiert nach Stärke. Viele Merkmale hängen untereinander zusammen (Einfamilienhaus ↔ Eigentum ↔ geringe Dichte); das bereinigte Modell weiter oben trennt sie."}
 up = [k for k, v in spreads.items() if v > 1]; dn = [k for k, v in spreads.items() if v < 1]
 best_dn = min(spreads, key=spreads.get)
 c_cov["title"] = f"Viel Solar, wo {list(spreads)[0] if spreads[list(spreads)[0]] > 1 else max(spreads, key=spreads.get)} hoch ist, wenig bei viel {best_dn}"
