@@ -522,11 +522,11 @@ gd = gem[gem["pop"] >= 200].copy()
 gd["bin"] = pd.qcut(np.log10(gd.dichte), 12, labels=False)
 gq = gd.groupby("bin").agg(pop=("pop", "sum"), d=("dichte", "median"), dach=("kw_dach_klein", "sum"), dg=("kw_dach_gross", "sum"), b=("n_balkon", "sum"), f=("kw_frei", "sum"))
 gq["dach_pc"] = 1000 * (gq.dach + gq.dg) / gq["pop"]; gq["b_pc"] = 1000 * gq.b / gq["pop"]
-idx = lambda s: s / (s * gq["pop"]).sum() * gq["pop"].sum()
+idx = lambda s, w: s / (s * w).sum() * w.sum()  # relative to the population-weighted mean of the same groups
 c_dens = {"id": "dichte", "type": "timeseries", "xTime": False, "xFmt": "int", "xSuffix": " EW/km² (Median)", "endLabels": True,
           "title": "Balkonkraftwerke verteilen sich gleichmäßiger als Dachanlagen",
           "subtitle": "Pro Kopf, relativ zum Bundesdurchschnitt (= 100 %), nach Bevölkerungsdichte der Gemeinde (12 Gruppen)",
-          "x": r(gq.d.values, 0), "series": [{"name": "Dach-Solar", "color": "var(--s2)", "values": r(idx(gq.dach_pc).values)}, {"name": "Balkonkraftwerke", "color": "var(--s3)", "values": r(idx(gq.b_pc).values)}],
+          "x": r(gq.d.values, 0), "series": [{"name": "Dach-Solar", "color": "var(--s2)", "values": r(idx(gq.dach_pc, gq["pop"]).values)}, {"name": "Balkonkraftwerke", "color": "var(--s3)", "values": r(idx(gq.b_pc, gq["pop"]).values)}],
           "yFmt": "pct", "yMin": 0, "hlines": [{"y": 1, "label": "Durchschnitt"}], "source": f"{SRC_M}; {SRC_V}",
           "note": "x-Achse: Median-Dichte der jeweiligen Gemeindegruppe, von dünn besiedelt (links) bis Großstadt (rechts)."}
 c_dens["xLog"] = True
@@ -542,9 +542,10 @@ pq["dpc"] = (pq.d + pq.dg) / pq["pop"]; pq["bpc"] = pq.b / pq["pop"]
 c_own = {"id": "eigentum", "type": "timeseries", "xTime": False, "xFmt": "int", "xSuffix": " % Eigentümerquote (Median)", "endLabels": True,
          "title": "Mieter-Viertel: wenig Dach, aber überdurchschnittlich viel Balkon",
          "subtitle": "Pro Kopf relativ zum Durchschnitt, PLZ-Gebiete in zehn Gruppen nach Eigentümerquote (Zensus 2022)",
-         "x": r((pq.eqq).values, 0), "series": [{"name": "Dach-Solar", "color": "var(--s2)", "values": r(idx(pq.dpc).values)}, {"name": "Balkonkraftwerke", "color": "var(--s3)", "values": r(idx(pq.bpc).values)}],
+         "x": r((pq.eqq).values, 0), "series": [{"name": "Dach-Solar", "color": "var(--s2)", "values": r(idx(pq.dpc, pq["pop"]).values)}, {"name": "Balkonkraftwerke", "color": "var(--s3)", "values": r(idx(pq.bpc, pq["pop"]).values)}],
          "yFmt": "pct", "yMin": 0, "hlines": [{"y": 1, "label": "Durchschnitt"}], "source": f"{SRC_M}; {SRC_Z}"}
-pq_rel_b = idx(pq.bpc); pq_rel_d = idx(pq.dpc)
+pq_rel_b = idx(pq.bpc, pq["pop"]); pq_rel_d = idx(pq.dpc, pq["pop"])
+print("eigentum groups: pop share", (pq["pop"] / pq["pop"].sum()).round(3).tolist(), "dach rel", pq_rel_d.round(2).tolist())
 c_own["title"] = f"Wohneigentum entscheidet: {de(pq_rel_d.iloc[-1] / pq_rel_d.iloc[0], 0)}-mal mehr Dach-Solar in Eigentümer- als in Mietervierteln"
 c_own["subtitle"] += f" · Balkonkraftwerke: Faktor {de(pq_rel_b.iloc[-1] / pq_rel_b.iloc[0], 1)}"
 
