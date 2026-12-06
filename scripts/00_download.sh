@@ -48,4 +48,16 @@ get https://raw.githubusercontent.com/robert-koch-institut/German_Index_of_Socio
 # Registered cars by district, 1 Jan 2026 (KBA FZ1)
 get "https://www.kba.de/SharedDocs/Downloads/DE/Statistik/Fahrzeuge/FZ1/fz1_2026.xlsx?__blob=publicationFile" "$AUX/fz1_2026.xlsx"
 
+# EEG payments 2025 per plant (transmission system operators via netztransparenz.de): master data (s_*) and payments (b_*)
+EEG="$RAW/eeg"; mkdir -p "$EEG"
+NT=https://www.netztransparenz.de/cdn/files
+get "$NT/22b1ed13-39ab-43c0-29ca-08defc51206b/50hertz%20transmission%20gmbh%20eeg-zahlungen%20anlagenstammdaten%202025.zip" "$EEG/s_50hz.zip"
+get "$NT/61f62098-ff56-4ce7-29fe-08defc51206b/amprion%20gmbh%20eeg-zahlungen%20anlagenstammdaten%202025.zip" "$EEG/s_amp.zip"
+get "$NT/5356665b-8b4e-4181-29cc-08defc51206b/tennet%20tso%20gmbh%20eeg-zahlungen%20stammdaten%202025.zip" "$EEG/s_ten.zip"
+get "$NT/96fbf4b0-1763-4a48-29cd-08defc51206b/transnetbw%20gmbh%20eeg-zahlungen%20anlagenstammdaten%202025.zip" "$EEG/s_tbw.zip"
+get "$NT/0687a707-cf7c-45c1-29cf-08defc51206b/50hertz%20transmission%20gmbh%20eeg-zahlungen%20bewegungsdaten%202025.zip" "$EEG/b_50hz.zip"
+get "$NT/56b98c32-4c16-44ed-29d0-08defc51206b/amprion%20gmbh%20eeg-zahlungen%20bewegungsdaten%202025.zip" "$EEG/b_amp.zip"
+get "$NT/ff4ee575-7857-431e-f919-08def218fc48/tennet%20tso%20gmbh%20eeg-zahlungen%20bewegungsdaten%202025.zip" "$EEG/b_ten.zip"
+get "$NT/a43d4021-c55e-420b-29d2-08defc51206b/transnetbw%20gmbh%20eeg-zahlungen%20bewegungsdaten%202025.zip" "$EEG/b_tbw.zip"
+
 echo "done: $(du -sh "$RAW" | cut -f1) in $RAW"

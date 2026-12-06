@@ -2,7 +2,7 @@
 
 Where Germany's 6.6 million solar installations are, when they were built, what they look like and why some regions are far ahead of others.
 
-The project joins every PV unit in the federal **Marktstammdatenregister** with census, election, income, weather and vehicle data at postcode (PLZ), municipality (Gemeinde) and district (Kreis) level. It renders the results as a single static page with about 47 charts and maps. The site itself is in German.
+The project joins every PV unit in the federal **Marktstammdatenregister** with census, election, income, weather, vehicle and EEG payment data at postcode (PLZ), municipality (Gemeinde) and district (Kreis) level. It renders the results as a single static page with about 54 charts and maps. The site itself is in German.
 
 **Live site:** https://felixlttks.github.io/who-gets-the-sun/ (German)
 
@@ -29,7 +29,9 @@ scripts/
   03b_extra.py         population / income / supply section (executed by 03_analysis.py)
   03c_more.py          "surprising correlations" section (executed by 03_analysis.py)
   03d_facts.py         outlier section with fact cards (executed by 03_analysis.py)
+  03e_money.py         "who earns from the sun" section: EEG payments and operators (executed by 03_analysis.py)
   05_outliers.py       outlier search: cross-validated residuals, Local Outlier Factor, isolated clusters, one-year spikes
+  06_eeg.py            EEG payments 2025 per solar plant joined to MaStR units and operators
 site/
   index.html           page shell and styles (light and dark)
   viz.js               small D3 chart kit (time series, bars, rankings, scatter, choropleth, heatmap, small multiples)
@@ -47,6 +49,7 @@ bash scripts/00_download.sh                       # ~3 GB download; pass a newer
 .venv/bin/python scripts/02_aux.py
 .venv/bin/python scripts/02b_aux_extra.py
 .venv/bin/python scripts/04_geo.py
+.venv/bin/python scripts/06_eeg.py                 # ~15 min, 1.5 GB of payment CSVs; caches stage 1
 .venv/bin/python -W ignore scripts/03_analysis.py   # first run also writes the unit cache
 .venv/bin/python -W ignore scripts/05_outliers.py   # needs that cache
 .venv/bin/python -W ignore scripts/03_analysis.py   # again, now including the outlier section
@@ -73,6 +76,7 @@ To view locally, open `site/index.html` in a browser. D3 is loaded from jsDelivr
 | Disposable income by district | VGR der Länder | dl-de/by-2-0 |
 | Socioeconomic deprivation (GISD) | Robert Koch-Institut | CC BY 4.0 |
 | Registered cars by district | Kraftfahrt-Bundesamt (FZ1) | free use with attribution |
+| EEG payments 2025 per plant | Transmission system operators via netztransparenz.de (§ 51 EnFG publication) | published under statutory transparency duty, attribution |
 
 ## Caveats
 

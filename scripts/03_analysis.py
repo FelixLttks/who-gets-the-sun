@@ -11,6 +11,12 @@ SRC_M = "Marktstammdatenregister (Bundesnetzagentur), Stand 06.12.2026"
 SRC_Z = "Zensus 2022 (Statistische Ämter des Bundes und der Länder)"
 SRC_V = "VG250-EW (© GeoBasis-DE / BKG 2025)"
 
+def mem(tag):
+    """Print current and peak memory (Linux), to keep the pipeline inside 8 GB."""
+    import resource
+    cur = int(open("/proc/self/statm").read().split()[1]) * 4096 / 1e9
+    print(f"[mem] {tag}: {cur:.1f} GB now, {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6:.1f} GB peak", flush=True)
+
 def de(x, d=0):
     s = f"{x:,.{d}f}"
     return s.replace(",", "X").replace(".", ",").replace("X", ".")
@@ -59,12 +65,14 @@ else:
     for c in catcols: df[c] = merged[c]
     del merged
     df.to_parquet(CACHE)
-print(df.memory_usage(deep=True).sum() / 1e9, "GB")
-art = df.ArtDerSolaranlage.astype(str)
-seg = np.where(art.str.contains("Steckerfertige"), "balkon",
-      np.where(art.str.contains("Gebäude"), np.where(df.kw <= 30, "dach_klein", "dach_gross"), "frei"))
-df["seg"] = pd.Categorical(seg, ["dach_klein", "dach_gross", "balkon", "frei"])
-df["aktiv"] = df.EinheitBetriebsstatus.astype(str).isin(["In Betrieb", "Vorübergehend stillgelegt"])
+print(df.memory_usage(deep=True).sum() / 1e9, "GB"); mem("loaded")
+def catmask(s, f):
+    """Evaluate f once per category instead of once per row (6.7 M rows; per-row strings cost gigabytes)."""
+    return np.array([bool(f(c)) for c in s.cat.categories] + [False])[s.cat.codes.to_numpy()]
+seg = np.where(catmask(df.ArtDerSolaranlage, lambda c: "Steckerfertige" in c), 2,
+      np.where(catmask(df.ArtDerSolaranlage, lambda c: "Gebäude" in c), np.where(df.kw <= 30, 0, 1), 3)).astype("int8")
+df["seg"] = pd.Categorical.from_codes(seg, ["dach_klein", "dach_gross", "balkon", "frei"])  # from codes: no 6.7 M strings
+df["aktiv"] = df.EinheitBetriebsstatus.isin(["In Betrieb", "Vorübergehend stillgelegt"])
 df = df[df.kw.notna() & (df.kw > 0)]
 print("units", len(df), df.aktiv.sum(), df.seg.value_counts().to_dict())
 
@@ -82,13 +90,14 @@ p2a = pd.read_parquet(I / "plz_to_ags.parquet").set_index("plz").ags
 gem_ok = set(gem.AGS)
 ags = df.Gemeindeschluessel.astype(object)
 bad = ~ags.isin(gem_ok)
-ags = ags.where(~bad, df.Postleitzahl.astype(object).map(p2a))
+ags = ags.where(~bad, df.Postleitzahl.map(p2a).astype(object))
 df["ags"] = ags.astype("category")
-df["krs"] = df.ags.astype(str).str[:5].astype("category")
-df["land"] = df.ags.astype(str).str[:2].astype("category")
+df["krs"] = df.ags.map(lambda a: a[:5] if isinstance(a, str) else a)  # categorical map: runs once per category
+df["land"] = df.krs.map(lambda a: a[:2] if isinstance(a, str) else a)
 print("ags unmatched", df.ags.isna().mean(), "remapped", bad.mean())
+del ags, bad, seg
 
-act = df[df.aktiv]
+act = df[df.aktiv]; mem("areas")
 def agg_area(key):
     g = act.groupby([key, "seg"], observed=True).kw.agg(["sum", "size"]).unstack("seg").fillna(0)
     out = pd.DataFrame({f"kw_{s}": g["sum"].get(s, 0) for s in SEG} | {f"n_{s}": g["size"].get(s, 0) for s in SEG})
@@ -218,13 +227,14 @@ c_gem = {"id": "gemeinden", "type": "ranking", "mode": "bars", "colors": ["var(-
 section("Wo die Sonne geerntet wird", "Solarleistung je Einwohner nach Postleitzahl, Kreis, Gemeinde und Bundesland.", [tiles, m_plz, m_krs, m_balkon, c_lan, c_cities, c_gem])
 
 # ------------------------------------------------------------------ time
-mon = df[(df.ibn >= "2000-01-01") & (df.ibn < "2026-12-01")].copy()
+mon = df.loc[(df.ibn >= "2000-01-01") & (df.ibn < "2026-12-01"), ["ibn", "seg", "kw"]]  # column subsets keep the copies small
 mon["m"] = mon.ibn.dt.to_period("M").dt.to_timestamp()
 mt = mon.groupby(["m", "seg"], observed=True).kw.sum().unstack("seg").fillna(0) / 1000
 mn = mon.groupby(["m", "seg"], observed=True).size().unstack("seg").fillna(0)
 X = [d.strftime("%Y-%m-%d") for d in mt.index]
 peak = mt.sum(axis=1).idxmax()
 y_by = mon.groupby(mon.ibn.dt.year).kw.sum() / 1e6
+del mon
 ann = [{"x": "2004-01-01", "label": "EEG-Novelle 2004"}, {"x": "2010-06-01", "label": "Rally vor den\nKürzungen", "dy": 30, "anchor": "end"},
        {"x": "2012-04-01", "label": "EEG-Kürzungen\n2012", "dy": 80}, {"x": "2022-02-24", "label": "Ukraine-Krieg,\nEnergiekrise", "dy": 60, "anchor": "end"},
        {"x": "2023-01-01", "label": "0 % MwSt.\nauf kleine Anlagen", "dy": 130}, {"x": "2026-09-01", "x2": "2026-12-01", "label": "unvollständig", "dy": 0}]
@@ -249,8 +259,8 @@ if len(yr_b) and yr_b.loc[2025] < yt.loc[2025].sum() / 2:
     c_count["title"] = f"{de(yt.loc[2025].sum() / 1e3, 0)} Tausend neue Anlagen 2025, {pct(yr_b.loc[2025] / yt.loc[2025].sum())} davon Balkonkraftwerke"
 
 # calendar of daily commissioning (index vs. year's daily mean)
-cal = df[(df.ibn >= "2009-01-01") & (df.ibn < "2026-12-01") & (df.seg != "frei")]
-dd = cal.groupby(cal.ibn.dt.normalize()).size()
+cal = df.loc[(df.ibn >= "2009-01-01") & (df.ibn < "2026-12-01") & (df.seg != "frei"), "ibn"]
+dd = cal.groupby(cal.dt.normalize()).size(); del cal
 dd = dd.reindex(pd.date_range("2009-01-01", "2026-11-30"), fill_value=0)
 years = list(range(2009, 2027))
 mat = []
@@ -279,7 +289,7 @@ c_cal = {"id": "kalender", "type": "heatmap", "wide": True,
          "note": f"Quartals- und Halbjahresenden stechen heraus ({', '.join(slot_lab[i] + ': ' + de(avg[i], 1) + '×' for i in qe[:3])}): Bis 2022 sank die Einspeisevergütung meist zum Monats- bzw. Quartalswechsel, wer vorher ans Netz ging, sicherte sich den höheren Satz. Dazu kommen Jahresziele von Installateuren und gerundete Datumsangaben. Silvester ist dagegen ruhig ({de(avg[365], 1)}×).",
          "source": SRC_M}
 # registration delay
-rg = df[(df.ibn >= "2019-02-01") & (df.ibn < "2026-09-01") & df.reg.notna()].copy()
+rg = df.loc[(df.ibn >= "2019-02-01") & (df.ibn < "2026-09-01") & df.reg.notna(), ["ibn", "reg", "seg"]]
 rg["delay"] = (rg.reg - rg.ibn).dt.days
 rg["m"] = rg.ibn.dt.to_period("Q").dt.to_timestamp()
 dl = rg.groupby(["m", rg.seg.isin(["balkon"])]).delay.apply(lambda s: (s <= 31).mean()).unstack()
@@ -291,10 +301,12 @@ c_delay = {"id": "verzug", "type": "timeseries", "xTime": True, "xUnit": "month"
            "series": [{"name": "Dach & Freifläche", "color": "var(--s2)", "values": r(dl[False].values)}, {"name": "Balkonkraftwerke", "color": "var(--s3)", "values": r(dl.get(True, pd.Series(np.nan, dl.index)).where(rg.groupby(['m', rg.seg.isin(['balkon'])]).size().unstack().get(True, 0) > 200).values)}],
            "yFmt": "pct", "yMin": 0, "yMax": 1, "source": SRC_M,
            "note": "Gesetzliche Frist: ein Monat nach Inbetriebnahme. Balkonkraftwerke nur für Quartale mit mindestens 200 Meldungen."}
+del rg
+mem("sec2")
 section("Wann gebaut wurde", "Drei Wellen: der Boom bis 2012, die Flaute danach und der Rekordzubau seit der Energiekrise.", [c_zubau, c_count, c_cal, c_delay])
 
 # ------------------------------------------------------------------ what gets built
-roof = df[df.seg.isin(["dach_klein", "dach_gross"]) & (df.ibn.dt.year >= 2010) & (df.ibn < "2026-12-01")].copy()
+roof = df.loc[df.seg.isin(["dach_klein", "dach_gross"]) & (df.ibn.dt.year >= 2010) & (df.ibn < "2026-12-01"), ["ibn", "kw"]]
 roof["y"] = roof.ibn.dt.year
 bins = np.arange(1, 40.01, 0.25)
 def hist(sub):
@@ -303,6 +315,7 @@ h1 = hist(roof[(roof.y >= 2012) & (roof.y <= 2020)]); h2 = hist(roof[(roof.y >= 
 xs = (bins[:-1] + 0.125).round(3)
 b1 = roof[(roof.y >= 2012) & (roof.y <= 2020)]
 just_below = ((b1.kw > 9.5) & (b1.kw <= 10)).sum() / ((b1.kw > 10) & (b1.kw <= 10.5)).sum()
+del roof, b1
 c_bunch = {"id": "bunching", "type": "timeseries", "xTime": False, "xSuffix": " kWp", "wide": True,
            "title": f"Die 10-kWp-Mauer: Bis 2020 gab es {de(just_below, 0)}-mal mehr Anlagen knapp unter 10 kWp als knapp darüber",
            "subtitle": "Verteilung der Anlagengröße bei Dachanlagen, Anteil je 0,25-kWp-Klasse",
@@ -313,10 +326,11 @@ c_bunch = {"id": "bunching", "type": "timeseries", "xTime": False, "xSuffix": " 
            "source": SRC_M}
 
 # watt per module
-wm = df[df.seg.isin(["dach_klein", "dach_gross", "frei"]) & (df.module > 0) & (df.ibn.dt.year.between(2000, 2026))].copy()
+wm = df.loc[df.seg.isin(["dach_klein", "dach_gross", "frei"]) & (df.module > 0) & (df.ibn.dt.year.between(2000, 2026)), ["ibn", "kw", "module"]]
 wm["wpm"] = 1000 * wm.kw / wm.module
 wm = wm[wm.wpm.between(40, 800)]
 g = wm.groupby(wm.ibn.dt.year).wpm.quantile([0.25, 0.5, 0.75]).unstack()
+del wm
 c_wpm = {"id": "modulleistung", "type": "timeseries", "xTime": False,
          "title": f"Ein Solarmodul leistet heute {de(g.loc[2026, 0.5] / g.loc[2010, 0.5], 1)}-mal so viel wie 2010",
          "subtitle": "Leistung je Modul in Watt (Median und mittlere 50 % der Anlagen), nach Inbetriebnahmejahr",
@@ -324,9 +338,11 @@ c_wpm = {"id": "modulleistung", "type": "timeseries", "xTime": False,
          "yFmt": "int", "yMin": 0, "source": SRC_M, "note": "Berechnet aus Anlagenleistung geteilt durch gemeldete Modulanzahl."}
 
 # median size per year by sector
-hh = df[df.seg.isin(["dach_klein", "dach_gross"]) & df.ibn.dt.year.between(2005, 2026)]
+hh = df.loc[df.seg.isin(["dach_klein", "dach_gross"]) & df.ibn.dt.year.between(2005, 2026), ["ibn", "kw", "Nutzungsbereich"]]
 sec_map = {"Haushalt": "Haushalte", "Landwirtschaft": "Landwirtschaft", "Gewerbe, Handel und Dienstleistungen": "Gewerbe"}
-med = hh[hh.Nutzungsbereich.isin(sec_map)].groupby([hh.ibn.dt.year, hh.Nutzungsbereich.astype(str)]).kw.median().unstack()
+hh = hh[hh.Nutzungsbereich.isin(sec_map)]
+med = hh.groupby([hh.ibn.dt.year, hh.Nutzungsbereich.astype(object)]).kw.median().unstack()
+del hh
 c_size = {"id": "groesse", "type": "timeseries", "xTime": False, "endLabels": True,
           "title": "Das typische Hausdach-Kraftwerk ist doppelt so groß wie 2010",
           "subtitle": "Median der Anlagenleistung neuer Dachanlagen in kWp, nach Nutzungsbereich",
@@ -336,13 +352,14 @@ h10, h26 = med.loc[2010, "Haushalt"], med.loc[2026, "Haushalt"]
 c_size["title"] = f"Das typische Hausdach-Kraftwerk wuchs von {de(h10, 1)} auf {de(h26, 1)} kWp"
 
 # roof trend shares
-small = df[(df.seg == "dach_klein") & df.ibn.dt.year.between(2010, 2026)].copy()
+small = df.loc[(df.seg == "dach_klein") & df.ibn.dt.year.between(2010, 2026), ["ibn", "speicher", "land", "Hauptausrichtung", "Nebenausrichtung",
+                                                                         "HauptausrichtungNeigungswinkel", "Einspeisungsart", "Leistungsbegrenzung"]]
 small["y"] = small.ibn.dt.year
-ha = small.Hauptausrichtung.astype(str); na_ = small.Nebenausrichtung.notna()
-small["ow"] = ha.isin(["Ost-West"]) | (ha.isin(["Ost", "West"]) & na_)
-small["flach"] = small.HauptausrichtungNeigungswinkel.astype(str).str.startswith("5 - 20")
-small["voll"] = small.Einspeisungsart.astype(str).eq("Volleinspeisung")
-small["b70"] = small.Leistungsbegrenzung.astype(str).str.contains("70")
+na_ = small.Nebenausrichtung.notna()
+small["ow"] = small.Hauptausrichtung.isin(["Ost-West"]) | (small.Hauptausrichtung.isin(["Ost", "West"]) & na_)
+small["flach"] = catmask(small.HauptausrichtungNeigungswinkel, lambda c: c.startswith("5 - 20"))
+small["voll"] = small.Einspeisungsart == "Volleinspeisung"
+small["b70"] = catmask(small.Leistungsbegrenzung, lambda c: "70" in c)
 tr = small.groupby("y")[["speicher", "voll", "b70", "ow"]].mean()
 c_trends = {"id": "trends", "type": "timeseries", "xTime": False, "wide": False, "endLabels": True,
             "title": f"2010 speisten {pct(tr.voll.loc[2010])} voll ein, 2026 haben {pct(tr.speicher.loc[2026])} einen Speicher",
@@ -369,11 +386,12 @@ spread = sl.loc[2025]
 c_sp["title"] = f"Der Speicher ist Standard: {pct(nat.loc[2025])} der neuen Hausdächer 2025, in jedem Land mindestens {pct(spread.min())}"
 
 # balcony: inverter class over time
-bk = df[(df.seg == "balkon") & (df.ibn >= "2019-01-01") & (df.ibn < "2026-12-01")].copy()
+bk = df.loc[(df.seg == "balkon") & (df.ibn >= "2019-01-01") & (df.ibn < "2026-12-01"), ["ibn", "wr_kw", "kw"]]
 bk["m"] = bk.ibn.dt.to_period("M").dt.to_timestamp()
 wr = bk.wr_kw.fillna(bk.kw)
 bk["cls"] = np.where(wr <= 0.6, "≤ 600 W", np.where(wr <= 0.8, "601–800 W", "über 800 W"))
 bm = bk.groupby(["m", "cls"]).size().unstack().fillna(0)
+del bk, wr
 for c_ in ["≤ 600 W", "601–800 W", "über 800 W"]:
     if c_ not in bm: bm[c_] = 0
 share800 = bm.loc["2025-06-01":"2026-08-01", "601–800 W"].sum() / bm.loc["2025-06-01":"2026-08-01"].sum().sum()
@@ -388,6 +406,7 @@ c_balkon = {"id": "balkon_zeit", "type": "timeseries", "xTime": True, "xUnit": "
             "source": SRC_M, "note": f"Seit Mitte 2025 haben {pct(share800)} der neuen Geräte einen 601–800-W-Wechselrichter."}
 peak_b = bm.sum(axis=1).idxmax()
 
+mem("sec3")
 section("Was gebaut wird", "Förderschwellen, technischer Fortschritt und neue Regeln prägen, wie eine Anlage aussieht.", [c_bunch, c_wpm, c_size, c_trends, c_balkon, c_sp])
 
 # ------------------------------------------------------------------ why: structure
@@ -518,6 +537,7 @@ c_own["subtitle"] += f" · Balkonkraftwerke: Faktor {de(pq_rel_b.iloc[-1] / pq_r
 
 u = POLRES["CDU/CSU"]["series"]
 c_pol["title"] = f"Union-Hochburgen haben {de(1 + u[0]['values'][-1], 1)}-mal so viel Dach-Solar wie der Schnitt, bereinigt bleiben {'+' + pct(u[1]['values'][-1])}"
+mem("sec4")
 section("Warum es dort mehr gibt", "Gebäudestruktur, Eigentum, Sonne und Politik: was die regionalen Unterschiede erklärt.", [c_sc, c_coef, m_res, c_res_rank, c_pol, c_dens, c_own])
 
 # ------------------------------------------------------------------ concentration & big parks & old plants
@@ -565,10 +585,21 @@ c_old = {"id": "altanlagen", "type": "bars", "x": [int(v) for v in od.index], "s
          "source": SRC_M, "note": "Anlagen bis Baujahr 2006 sind nach 20 Jahren aus der EEG-Vergütung gefallen (hervorgehoben). Die meisten laufen weiter."}
 
 
+mem("sec5")
 section("Wem es gehört und wie lange es hält", "Konzentration, Großprojekte und die erste Generation aus der EEG-Förderung.", [c_lor, c_parks, c_vor, c_old])
 
-exec(open(Path(__file__).with_name("03b_extra.py")).read())
+# free unit-level subsets before the next sections (keeps peak memory low)
+import gc
+del small, old, last12, new_small, parks; gc.collect()
+mem("before 03b"); exec(open(Path(__file__).with_name("03b_extra.py")).read())
+for _n in ("df", "act", "hh_small", "hh_all", "ss"):  # nothing after 03b needs unit-level rows (some names come from 03b)
+    globals().pop(_n, None)
+gc.collect()
 exec(open(Path(__file__).with_name("03c_more.py")).read())
+if (I / "eeg_compact.parquet").exists() and (I / "betreiber.parquet").exists():  # written by 06_eeg.py
+    mem("before 03e"); exec(open(Path(__file__).with_name("03e_money.py")).read()); mem("after 03e")
+else:
+    print("eeg_compact.parquet or betreiber.parquet missing: run scripts/06_eeg.py to add the EEG money section")
 if (I / "outliers.json").exists():  # written by 05_outliers.py, which needs the cache this script creates
     exec(open(Path(__file__).with_name("03d_facts.py")).read())
 else:
@@ -579,7 +610,7 @@ lede = (f"{de(n_act / 1e6, 2)} Millionen Solaranlagen mit {de(tot_gw, 0)} Gigawa
         f"und was erklärt, warum manche Regionen weit vorn liegen. Alle Daten offen, Stand 6. Dezember 2026.")
 footer = ("Quellen: Marktstammdatenregister der Bundesnetzagentur (Gesamtdatenexport 06.12.2026, dl-de/by-2-0); Zensus 2022, 100-m-Gitter "
           "(Statistische Ämter des Bundes und der Länder, dl-de/by-2-0); VG250-EW (© GeoBasis-DE / BKG); PLZ-Gebiete © OpenStreetMap-Mitwirkende (ODbL); "
-          "DWD Climate Data Center (Globalstrahlung 1991–2020); VGRdL (verfügbares Einkommen 2024); Die Bundeswahlleiterin (Wahlbezirksstatistik BTW 2025); RKI (German Index of Socioeconomic Deprivation, CC BY 4.0); Kraftfahrt-Bundesamt (Fahrzeugbestand FZ1, 1.1.2026). "
+          "DWD Climate Data Center (Globalstrahlung 1991–2020); VGRdL (verfügbares Einkommen 2024); Die Bundeswahlleiterin (Wahlbezirksstatistik BTW 2025); RKI (German Index of Socioeconomic Deprivation, CC BY 4.0); Kraftfahrt-Bundesamt (Fahrzeugbestand FZ1, 1.1.2026); Übertragungsnetzbetreiber via netztransparenz.de (EEG-Jahresabrechnung 2025, Anlagenstamm- und Bewegungsdaten). "
           "Hinweis: Das Register enthält nur gemeldete Anlagen; Standorte kleiner Anlagen sind nur auf Gemeinde-/PLZ-Ebene öffentlich.")
 D = {"lede": lede, "footer": footer, "sections": sections}
 
