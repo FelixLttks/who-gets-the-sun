@@ -389,7 +389,17 @@
         .on("pointermove pointerdown", ev => { const [px] = d3.pointer(ev); const i = d3.bisectCenter(X.map(Number), +x.invert(px)); ch.attr("x1", x(X[i])).attr("x2", x(X[i])).style("opacity", 1);
           showTip(ev, p.title + " · " + (spec.xTime ? tfYear(X[i]) : X[i]), p.series.map(s => ({ color: s.color, value: fmt(s.values[i], spec.tipFmt || spec.yFmt), label: s.name }))); })
         .on("pointerleave", ev => { ch.style("opacity", 0); hideTip(ev); });
-      if (spec.endValues) {
+      if (spec.endValues === "right") {
+        // value of the highest group for every series, pushed apart if they would overlap
+        const n = X.length - 1, cx = x(X[n]);
+        const labs = p.series.map(s => ({ s, v: s.values[n] })).filter(l => l.v != null).map(l => ({ ...l, y: y(l.v) })).sort((a, b) => a.y - b.y);
+        labs.forEach((l, i) => { l.ty = l.y - 6; if (i && l.ty < labs[i - 1].ty + 12) l.ty = labs[i - 1].ty + 12; });
+        if (labs.length && labs[0].ty < m.t + 8) { const d = m.t + 8 - labs[0].ty; labs.forEach(l => l.ty += d); }
+        for (const l of labs) {
+          svg.append("circle").attr("cx", cx).attr("cy", l.y).attr("r", 3).attr("fill", l.s.color).style("pointer-events", "none");
+          svg.append("text").attr("class", "endval").attr("x", cx - 5).attr("y", l.ty).attr("text-anchor", "end").style("pointer-events", "none").text(fmt(l.v, spec.yFmt));
+        }
+      } else if (spec.endValues) {
         // first and last value of the main series, so the size of the gap can be read without the axis
         const s = p.series[p.series.length - 1], n = s.values.length - 1;
         [[0, "start", 4], [n, "end", -4]].forEach(([i, anc, dx]) => {

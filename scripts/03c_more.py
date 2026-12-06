@@ -74,18 +74,23 @@ for v, nm in sel.items():
     g_ = d_.groupby("bin")
     raw_ = g_.apply(lambda s: np.average(s.w_dach, weights=s["pop"]), include_groups=False) / np.average(d_.w_dach, weights=d_["pop"]) - 1
     adj_ = np.exp(g_.apply(lambda s: np.average(s.res_s, weights=s["pop"]), include_groups=False)) - 1
-    q5, q95 = d_[v].quantile([0.05, 0.95])
-    f_ = (lambda x: pct(x)) if v in ("katholisch", "auslaender", "ab67", "wahlbeteiligung", "gisd") else (lambda x: de(x, 1))
-    if v == "gisd": f_ = lambda x: de(x, 2)
-    pans.append({"title": nm, "sub": f"niedrig ({f_(q5)}) → hoch ({f_(q95)})",
+    med_ = g_[v].median()  # typical value in the lowest and the highest group, shown at the ends of the x axis
+    f_ = (lambda x: pct(x)) if v in ("katholisch", "auslaender", "ab67", "wahlbeteiligung") else (lambda x: de(x, 1))
+    if v == "gisd": f_ = lambda x: "Index " + de(x, 2)
+    if v == "miete_qm": f_ = lambda x: de(x, 1) + " €/m²"
+    if v == "hh_groesse": f_ = lambda x: de(x, 1) + " Pers."
+    if v == "wfl_kopf": f_ = lambda x: de(x, 0) + " m²"
+    sg_ = lambda x: ("+" if x > 0 else "") + pct(x)
+    pans.append({"title": nm, "sub": f"Höchste Gruppe: roh {sg_(raw_.iloc[-1])}, bereinigt {sg_(adj_.iloc[-1])}", "xl": [f_(med_.iloc[0]), f_(med_.iloc[-1])],
                  "series": [{"name": "roh", "color": "var(--base)", "width": 2, "values": r(raw_.values)}, {"name": "bereinigt", "color": "var(--s5)", "width": 2.2, "values": r(adj_.values)}]})
 kat = next(p_ for p_ in pans if p_["title"] == "Katholikenanteil")
-c_dec = {"id": "gesellschaft", "type": "multiples", "xTime": False, "wide": True, "x": list(range(1, 11)), "xTicks": [1, 5, 10], "yFmt": "spct", "yMin": -0.8, "yMax": 2.0,
+kat_raw, kat_adj = (pct(abs(v_)) + (" mehr" if v_ > 0 else " weniger") for v_ in (kat["series"][0]["values"][-1], kat["series"][1]["values"][-1]))
+c_dec = {"id": "gesellschaft", "type": "multiples", "xTime": False, "wide": True, "x": list(range(1, 11)), "xTicks": [1, 5, 10], "yFmt": "spct", "yMin": -0.8, "yMax": 2.0, "ref": 0, "endValues": "right",
          "title": f"Katholische Gemeinden haben {('+' if kat['series'][0]['values'][-1] > 0 else '') + pct(kat['series'][0]['values'][-1])} Dach-Solar, bereinigt {('+' if kat['series'][1]['values'][-1] > 0 else '') + pct(kat['series'][1]['values'][-1])}",
-         "subtitle": "Dach-Solar pro Kopf nach Zehnteln der Gemeinden (1 = niedrigster Wert): Abweichung vom Schnitt, roh und bei gleicher Wohnform, Dichte, Sonneneinstrahlung und Ost/West",
-         "legend": [{"label": "roh", "color": "var(--base)", "kind": "line"}, {"label": "bereinigt", "color": "var(--s5)", "kind": "line"}],
+         "subtitle": "So liest man ein Kästchen: Die Gemeinden werden nach einem Merkmal in zehn gleich große Gruppen sortiert, links der niedrigste Wert, rechts der höchste. Die Linien zeigen, wie weit das Dach-Solar pro Kopf jeder Gruppe über oder unter dem Schnitt liegt (gestrichelt = Schnitt).",
+         "legend": [{"label": "roh: tatsächlicher Wert", "color": "var(--base)", "kind": "line"}, {"label": "bereinigt: verglichen mit Gemeinden gleicher Wohnform, Dichte, Sonne und Ost/West", "color": "var(--s5)", "kind": "line"}],
          "panels": pans, "source": f"{SRC_Z}; RKI GISD 2023; Bundeswahlleiterin; {SRC_M}",
-         "note": "GISD = German Index of Socioeconomic Deprivation des RKI (Bildung, Beschäftigung, Einkommen; hoch = benachteiligt). Wahlbeteiligung aus Urnen- und Briefwahlbezirken der Gemeinde (Näherung)."}
+         "note": f"Beispiel Katholikenanteil: Im katholischsten Zehntel der Gemeinden (typisch {kat['xl'][1]} katholisch) steht {kat_raw} Dach-Solar pro Kopf als im Schnitt. Diese Orte sind aber meist ländlich, sonnig und voller Einfamilienhäuser. Vergleicht man sie mit Gemeinden, die darin gleich sind, bleiben {kat_adj}. Nur dieser Rest könnte mit der Konfession selbst zu tun haben. Unter der Achse: typischer Wert in der niedrigsten und der höchsten Gruppe. GISD = German Index of Socioeconomic Deprivation des RKI (Bildung, Beschäftigung, Einkommen; hoch = benachteiligt). Wahlbeteiligung aus Urnen- und Briefwahlbezirken der Gemeinde (Näherung)."}
 
 # ---------- E-cars vs PV (Kreis)
 kx2 = kx.dropna(subset=["bev"]).copy()
