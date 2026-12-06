@@ -1,10 +1,10 @@
-# Solaratlas Deutschland
+# Who gets the sun?
 
 Where Germany's 6.6 million solar installations are, when they were built, what they look like and why some regions are far ahead of others.
 
 The project joins every PV unit in the federal **Marktstammdatenregister** with census, election, income, weather and vehicle data at postcode (PLZ), municipality (Gemeinde) and district (Kreis) level. It renders the results as a single static page with about 45 charts and maps. The site itself is in German.
 
-**Live site:** published via GitHub Pages from `site/` (see [Deploy](#deploy)).
+**Live site:** https://felixlttks.github.io/who-gets-the-sun/ (German)
 
 ## Some findings
 
